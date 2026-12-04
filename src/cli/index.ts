@@ -14,7 +14,7 @@ import {
 import { installAgentsMd } from "../client/agents-md.js";
 import { ApiClient } from "../client/api-client.js";
 import { localStoreDir } from "../client/backend.js";
-import { ENV, removeConfig, saveConfig } from "../client/config.js";
+import { ENV, PUBLIC_SERVER_URL, removeConfig, saveConfig } from "../client/config.js";
 import { formatDoctor, runDoctor } from "../client/doctor.js";
 import { describeError, UsageError } from "../client/errors.js";
 import { Git, readableSessionNames } from "../client/git.js";
@@ -85,9 +85,9 @@ Daily use
   teamroom status [--limit ${DEFAULT_STATUS_LIMIT}]
   teamroom mcp                      Run the MCP server for coding agents (stdio)
 
-Share with teammates (optional, needs a server)
+Share with teammates (optional, uses the public server unless you pass --server)
   teamroom serve [--port ${DEFAULT_PORT}] [--host ${DEFAULT_HOST}] [--data-dir ${DEFAULT_DATA_DIR}] [--trust-proxy]
-  teamroom create --server <url> [--room-name <name>] [--name <you>] [--create-key <key>]
+  teamroom create [--server <url>] [--room-name <name>] [--name <you>] [--create-key <key>]
   teamroom join '<invite link>' [--name <you>]
   teamroom leave                    Back to local mode
   teamroom invite rotate            Owner only. The old invite link stops working
@@ -193,13 +193,8 @@ const commands: Record<string, Command> = {
         "create-key": { type: "string" },
       },
     });
-    const serverInput = values.server ?? process.env[ENV.server];
-    if (!serverInput) {
-      throw new UsageError(
-        `--server is required. A shared room lives on a teamroom server (see \`teamroom serve\`). For worktrees on this machine only, \`teamroom init\` is enough.`
-      );
-    }
-    const server = normalizeServerUrl(serverInput);
+    const server = normalizeServerUrl(values.server ?? process.env[ENV.server] ?? PUBLIC_SERVER_URL);
+    const onPublicServer = server === PUBLIC_SERVER_URL;
     const git = new Git(process.cwd());
     const [repoRoot, commonDir] = await Promise.all([git.repoRoot(), git.commonDir()]);
     const name = await defaultMemberName(git, values.name);
@@ -209,6 +204,11 @@ const commands: Record<string, Command> = {
     const created = await new ApiClient({ server }).createRoom(roomName, name, createKey);
     await saveConfig(commonDir, { server, roomId: created.room.id, member: created.me, token: created.token });
     print(`Created room "${created.room.name}". You are ${created.me}, the owner.`);
+    if (onPublicServer) {
+      print(
+        "It lives on the public teamroom server, which keeps names, branches, file paths and notes, never file contents, and deletes rooms nobody has used for 30 days. To run your own server instead, see docs/hosting.md and pass --server."
+      );
+    }
     await setUp(git, repoRoot, {
       gitHooks: !values["skip-hooks"],
       agentHooks: !values["skip-agents"],

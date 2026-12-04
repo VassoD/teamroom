@@ -62,6 +62,8 @@ export interface AppOptions {
   getClientAddress?: (context: Context) => string;
   /** When set, `POST /v1/rooms` requires it in the X-Teamroom-Create-Key header. */
   createKey?: string;
+  /** When set, creating a room fails once the server holds this many, so a public server cannot fill its disk. */
+  maxRooms?: number;
 }
 
 export const CREATE_KEY_HEADER = "x-teamroom-create-key";
@@ -96,6 +98,7 @@ export type ErrorCode =
   | "NOT_FOUND"
   | "RATE_LIMIT_EXCEEDED"
   | "STORE_BUSY"
+  | "SERVER_FULL"
   | "INTERNAL_ERROR";
 
 class HttpError extends Error {
@@ -116,6 +119,7 @@ export function createApp({
   rateLimits = {},
   getClientAddress = () => "anonymous",
   createKey,
+  maxRooms,
 }: AppOptions): Hono<{ Variables: AppVariables }> {
   const limits = { ...DEFAULT_RATE_LIMITS, ...rateLimits };
   const createLimiter = new RateLimiter(limits.createRoom);
@@ -198,6 +202,14 @@ export function createApp({
       );
     }
     const input = await parseBody(context, createRoomRequestSchema);
+    if (maxRooms !== undefined && (await store.count()) >= maxRooms) {
+      logger("warn", "room limit reached", { requestId: context.get("requestId"), maxRooms });
+      throw new HttpError(
+        503,
+        "SERVER_FULL",
+        "This server holds as many rooms as it can right now. Try again later, or run your own server: https://github.com/VassoD/teamroom/blob/main/docs/hosting.md"
+      );
+    }
     const { room, inviteCode, token } = createRoom(input.name, input.member);
     await store.create(room);
     logger("info", "room created", { requestId: context.get("requestId"), roomId: room.id });

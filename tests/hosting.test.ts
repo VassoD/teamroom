@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiClient, CREATE_KEY_HEADER } from "../src/client/api-client.js";
+import { createRoom } from "../src/core/room.js";
 import { createApp, createKeyMatches } from "../src/server/app.js";
 import {
   clientFromForwardedFor,
@@ -8,6 +9,7 @@ import {
   DEFAULT_PORT,
   resolveServeOptions,
   ServeConfigError,
+  sweepIdleRooms,
 } from "../src/server/serve.js";
 import { MemoryRoomStore } from "../src/store/memory-store.js";
 
@@ -151,5 +153,51 @@ describe("clientFromForwardedFor", () => {
   it("should return undefined when the header is missing or empty", () => {
     expect(clientFromForwardedFor(undefined)).toBeUndefined();
     expect(clientFromForwardedFor(" , ")).toBeUndefined();
+  });
+});
+
+describe("limits for a public server", () => {
+  it("should read the room limit and idle days from the environment", () => {
+    expect(resolveServeOptions({}, { TEAMROOM_MAX_ROOMS: "1500", TEAMROOM_IDLE_ROOM_DAYS: "30" })).toMatchObject({
+      maxRooms: 1500,
+      idleRoomDays: 30,
+    });
+    expect(resolveServeOptions({}, {})).toMatchObject({ maxRooms: undefined, idleRoomDays: undefined });
+  });
+
+  it("should reject a room limit or idle days that are not whole numbers of 1 or more", () => {
+    expect(() => resolveServeOptions({}, { TEAMROOM_MAX_ROOMS: "0" })).toThrow(ServeConfigError);
+    expect(() => resolveServeOptions({}, { TEAMROOM_IDLE_ROOM_DAYS: "two" })).toThrow("TEAMROOM_IDLE_ROOM_DAYS");
+  });
+
+  it("should refuse a new room once the server holds its limit, and say where to go instead", async () => {
+    const app = createApp({ store: new MemoryRoomStore(), maxRooms: 1 });
+    const create = async (): Promise<Response> =>
+      app.request("/v1/rooms", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Core", member: "ada" }),
+      });
+
+    expect((await create()).status).toBe(201);
+    const refused = await create();
+    expect(refused.status).toBe(503);
+    const body = (await refused.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("SERVER_FULL");
+    expect(body.error.message).toContain("hosting.md");
+  });
+
+  it("should delete rooms idle for longer than the limit as soon as the sweep starts", async () => {
+    const store = new MemoryRoomStore();
+    const now = new Date("2026-12-04T12:00:00Z");
+    const stale = createRoom("Old", "ada", new Date("2026-10-01T12:00:00Z")).room;
+    const fresh = createRoom("New", "bo", new Date("2026-12-01T12:00:00Z")).room;
+    await store.create(stale);
+    await store.create(fresh);
+
+    const stop = sweepIdleRooms(store, 30, () => now);
+    await vi.waitFor(async () => expect(await store.get(stale.id)).toBeNull());
+    stop();
+    expect(await store.get(fresh.id)).not.toBeNull();
   });
 });

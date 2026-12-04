@@ -68,4 +68,23 @@ describe("FileRoomStore", () => {
 
     expect(stats.mode & 0o077).toBe(0);
   });
+
+  it("should count rooms and delete only those idle since the cutoff", async () => {
+    const store = new FileRoomStore(dataDir);
+    const stale = createRoom("Old", "ada", new Date("2026-10-01T12:00:00Z")).room;
+    const fresh = createRoom("New", "bo", new Date("2026-12-01T12:00:00Z")).room;
+    await store.create(stale);
+    await store.create(fresh);
+    await fs.writeFile(path.join(dataDir, "notes.txt"), "not a room");
+
+    expect(await store.count()).toBe(2);
+    expect(await store.deleteIdle(new Date("2026-11-04T12:00:00Z"))).toBe(1);
+    expect(await store.get(stale.id)).toBeNull();
+    expect(await store.get(fresh.id)).not.toBeNull();
+    expect(await store.count()).toBe(1);
+  });
+
+  it("should count no rooms before the data folder exists", async () => {
+    expect(await new FileRoomStore(path.join(dataDir, "missing")).count()).toBe(0);
+  });
 });

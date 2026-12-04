@@ -2,8 +2,15 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { roomIdSchema } from "../core/schemas.js";
 import type { Room } from "../core/types.js";
-import { RoomAlreadyExistsError, RoomNotFoundError, type RoomStore, StoreLockTimeoutError } from "./store.js";
+import {
+  isIdleSince,
+  RoomAlreadyExistsError,
+  RoomNotFoundError,
+  type RoomStore,
+  StoreLockTimeoutError,
+} from "./store.js";
 
+const ROOM_FILE_PATTERN = /^(room_[A-Za-z0-9_-]{16})\.json$/;
 const LOCK_RETRY_DELAY_MS = 20;
 const LOCK_TIMEOUT_MS = 5_000;
 /** A lock older than this is assumed to belong to a crashed process. */
@@ -39,6 +46,35 @@ export class FileRoomStore implements RoomStore {
       await this.writeRoom(next);
       return next;
     });
+  }
+
+  async count(): Promise<number> {
+    return (await this.roomIds()).length;
+  }
+
+  async deleteIdle(cutoff: Date): Promise<number> {
+    let deleted = 0;
+    for (const roomId of await this.roomIds()) {
+      const removed = await this.withRoomLock(roomId, async () => {
+        const room = await this.readRoom(roomId);
+        if (!room || !isIdleSince(room, cutoff)) return false;
+        await fs.rm(this.roomPath(roomId), { force: true });
+        return true;
+      });
+      if (removed) deleted += 1;
+    }
+    return deleted;
+  }
+
+  private async roomIds(): Promise<string[]> {
+    let names: string[];
+    try {
+      names = await fs.readdir(this.dataDir);
+    } catch (error) {
+      if (isNodeError(error, "ENOENT")) return [];
+      throw error;
+    }
+    return names.flatMap((name) => ROOM_FILE_PATTERN.exec(name)?.slice(1, 2) ?? []);
   }
 
   private roomPath(roomId: string): string {

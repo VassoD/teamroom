@@ -11,6 +11,13 @@ import { ConfigError } from "./errors.js";
  */
 export const CONFIG_FILE_NAME = "teamroom.json";
 
+/**
+ * Rooms go here unless --server or TEAMROOM_SERVER names another, so a team
+ * can start without hosting anything. It keeps names, branches, file paths
+ * and notes, never file contents; docs/hosting.md covers running your own.
+ */
+export const PUBLIC_SERVER_URL = "https://teamroom.fly.dev";
+
 export const ENV = {
   server: "TEAMROOM_SERVER",
   room: "TEAMROOM_ROOM",
