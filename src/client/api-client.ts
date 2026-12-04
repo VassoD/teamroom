@@ -24,6 +24,8 @@ const overlapResponseSchema = z.object({ overlaps: z.array(fileOverlapSchema) })
 const tokenResponseSchema = z.object({ me: z.string(), token: z.string() });
 const inviteResponseSchema = z.object({ inviteCode: z.string() });
 const removedMemberSchema = z.object({ room: roomViewSchema });
+const viewLinkResponseSchema = z.object({ viewKey: z.string() });
+const viewLinkDisabledSchema = z.object({ disabled: z.literal(true) });
 
 export interface ApiClientOptions {
   server: string;
@@ -141,6 +143,26 @@ export class ApiClient {
       retry: false,
     });
     return inviteCode;
+  }
+
+  /** Turns on the read-only view link, or replaces it. Owner only. */
+  async rotateViewKey(roomId: string): Promise<string> {
+    const { viewKey } = await this.request({
+      method: "POST",
+      path: `/v1/rooms/${encodeURIComponent(roomId)}/view-link`,
+      schema: viewLinkResponseSchema,
+      retry: false,
+    });
+    return viewKey;
+  }
+
+  async disableViewKey(roomId: string): Promise<void> {
+    await this.request({
+      method: "DELETE",
+      path: `/v1/rooms/${encodeURIComponent(roomId)}/view-link`,
+      schema: viewLinkDisabledSchema,
+      retry: true,
+    });
   }
 
   async removeMember(roomId: string, name: string): Promise<RoomView> {

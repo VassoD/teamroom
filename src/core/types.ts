@@ -43,6 +43,8 @@ export interface Room {
   id: string;
   name: string;
   inviteHash: string;
+  /** Hash of the read-only view key, when the owner has turned on a view link. */
+  viewKeyHash?: string;
   members: Member[];
   activity: Activity[];
   createdAt: string;

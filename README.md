@@ -120,7 +120,8 @@ Clean up from the main checkout with `git worktree remove --force ../try-a && gi
 ## Daily use
 
 ```sh
-teamroom watch                    # live dashboard
+teamroom ui                       # dashboard in your browser
+teamroom watch                    # the same, in the terminal
 teamroom check                    # who else is changing the files you changed
 teamroom note "renaming User to Account" --files src/user.ts,src/db/schema.ts
 ```
@@ -129,7 +130,7 @@ More commands, `.teamroomignore`, environment variables and limits are in [docs/
 
 ## Team mode
 
-Local mode covers every worktree on one machine. To include teammates and their agents on other machines, run a small server and point the repo at it with `teamroom create --server <url>`. Teammates join with the invite link it prints. See [docs/team-mode.md](docs/team-mode.md) and [docs/hosting.md](docs/hosting.md).
+Local mode covers every worktree on one machine. To include teammates and their agents on other machines, run a small server and point the repo at it with `teamroom create --server <url>`. Teammates join with the invite link it prints. For people who do not code, `teamroom view-link` prints a read-only link to the same dashboard in the browser. See [docs/team-mode.md](docs/team-mode.md) and [docs/hosting.md](docs/hosting.md).
 
 ## How it compares
 

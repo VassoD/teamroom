@@ -3,12 +3,14 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import { compileIgnore, DEFAULT_IGNORED_PATTERNS } from "../client/ignore.js";
 import { findOverlaps } from "../core/overlap.js";
 import {
   addMember,
   appendActivity,
   createRoom,
   DEFAULT_ACTIVITY_LIMIT,
+  disableViewKey,
   findMemberByToken,
   inviteCodeIsValid,
   MAX_ACTIVITY_KEPT,
@@ -16,7 +18,9 @@ import {
   removeMember,
   rotateInvite,
   rotateMemberToken,
+  rotateViewKey,
   toRoomView,
+  viewKeyIsValid,
 } from "../core/room.js";
 import {
   createRoomRequestSchema,
@@ -28,10 +32,16 @@ import {
 } from "../core/schemas.js";
 import type { Member, Room } from "../core/types.js";
 import { RoomNotFoundError, type RoomStore, StoreLockTimeoutError } from "../store/store.js";
+import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES } from "../web/page.js";
+import { buildWebDashboard } from "../web/payload.js";
 import { type Logger, silentLogger } from "./logger.js";
 import { RateLimiter, type RateLimitRule } from "./rate-limit.js";
 
 const MAX_BODY_BYTES = 128 * 1024;
+/** Enough history to find every session active in the last few days, same as `teamroom watch`. */
+const DASHBOARD_ACTIVITY_LIMIT = 300;
+/** The server never sees a repo's .teamroomignore, so view links leave out only the built-in lockfiles. */
+const isIgnoredOnServer = compileIgnore(DEFAULT_IGNORED_PATTERNS);
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
@@ -39,6 +49,8 @@ export const DEFAULT_RATE_LIMITS = {
   createRoom: { limit: 20, windowMs: HOUR_MS },
   joinRoom: { limit: 60, windowMs: HOUR_MS },
   memberWrite: { limit: 240, windowMs: MINUTE_MS },
+  // A view link polls every 3 seconds: 20 a minute per open page, so this allows a few pages per address.
+  dashboardRead: { limit: 120, windowMs: MINUTE_MS },
 } satisfies Record<string, RateLimitRule>;
 
 export interface AppOptions {
@@ -108,6 +120,7 @@ export function createApp({
   const createLimiter = new RateLimiter(limits.createRoom);
   const joinLimiter = new RateLimiter(limits.joinRoom);
   const writeLimiter = new RateLimiter(limits.memberWrite);
+  const dashboardLimiter = new RateLimiter(limits.dashboardRead);
 
   const app = new Hono<{ Variables: AppVariables }>();
 
@@ -229,6 +242,55 @@ export function createApp({
     return context.json({ data: { room: toRoomView(room, limit), me: member.name } });
   });
 
+  // The read-only dashboard. Accepts a member token or the room's view key, so
+  // people who do not code can follow the room from a link.
+  app.get("/v1/rooms/:roomId/dashboard", async (context) => {
+    enforceRateLimit(dashboardLimiter, `dashboard:${getClientAddress(context)}`);
+    const { room, member } = await authenticateReader(context);
+    return context.json({
+      data: buildWebDashboard({
+        room: toRoomView(room, DASHBOARD_ACTIVITY_LIMIT),
+        me: member?.name ?? "",
+        mode: "shared",
+        here: "",
+        isIgnored: isIgnoredOnServer,
+      }),
+    });
+  });
+
+  app.post("/v1/rooms/:roomId/view-link", async (context) => {
+    const { room: authenticatedRoom, member, token } = await authenticate(context);
+    enforceRateLimit(writeLimiter, `write:${authenticatedRoom.id}:${member.name}`);
+    let viewKey = "";
+    await store.update(authenticatedRoom.id, (current) => {
+      requireOwnerInLatest(current, token, "Only the room owner can turn on the view link.");
+      const rotated = rotateViewKey(current);
+      viewKey = rotated.viewKey;
+      return rotated.room;
+    });
+    return context.json({ data: { viewKey } });
+  });
+
+  app.delete("/v1/rooms/:roomId/view-link", async (context) => {
+    const { room: authenticatedRoom, member, token } = await authenticate(context);
+    enforceRateLimit(writeLimiter, `write:${authenticatedRoom.id}:${member.name}`);
+    await store.update(authenticatedRoom.id, (current) => {
+      requireOwnerInLatest(current, token, "Only the room owner can turn off the view link.");
+      return disableViewKey(current);
+    });
+    return context.json({ data: { disabled: true } });
+  });
+
+  // View links open this page. The room id and key sit in the URL fragment,
+  // which browsers never send, so they stay out of server and proxy logs.
+  app.get("/view", (context) => withPageHeaders(context.html(PAGE_HTML)));
+  app.get("/app.css", (context) =>
+    withPageHeaders(context.body(PAGE_STYLES, 200, { "Content-Type": "text/css; charset=utf-8" }))
+  );
+  app.get("/app.js", (context) =>
+    withPageHeaders(context.body(PAGE_SCRIPT, 200, { "Content-Type": "text/javascript; charset=utf-8" }))
+  );
+
   app.post("/v1/rooms/:roomId/activity", async (context) => {
     const { room: authenticatedRoom, member, token } = await authenticate(context);
     enforceRateLimit(writeLimiter, `write:${authenticatedRoom.id}:${member.name}`);
@@ -315,10 +377,27 @@ export function createApp({
     return context.json({ data: { inviteCode } });
   });
 
+  /** A member token or the view key. Members come back with their name; view key holders without one. */
+  async function authenticateReader(context: AppContext): Promise<{ room: Room; member?: Member }> {
+    const roomId = parseRoomId(context);
+    const secret = bearerToken(context);
+    if (!secret) {
+      throw new HttpError(
+        401,
+        "AUTH_REQUIRED",
+        "Send a member token or the view key as `Authorization: Bearer <key>`."
+      );
+    }
+    const room = await store.get(roomId);
+    const member = room ? findMemberByToken(room, secret) : undefined;
+    if (room && (member || viewKeyIsValid(room, secret))) return { room, member };
+    // Same answer for "no such room", "wrong key" and "view link turned off", so nothing can be probed.
+    throw new HttpError(401, "INVALID_TOKEN", "This link or token does not open the room.");
+  }
+
   async function authenticate(context: AppContext): Promise<{ room: Room; member: Member; token: string }> {
     const roomId = parseRoomId(context);
-    const header = context.req.header("authorization") ?? "";
-    const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+    const token = bearerToken(context);
     if (!token) {
       throw new HttpError(401, "AUTH_REQUIRED", "Send your member token as `Authorization: Bearer <token>`.");
     }
@@ -342,6 +421,22 @@ function requireMemberInLatest(room: Room, token: string): Member {
   const member = findMemberByToken(room, token);
   if (!member) throw invalidTokenError();
   return member;
+}
+
+function requireOwnerInLatest(room: Room, token: string, refusal: string): Member {
+  const caller = requireMemberInLatest(room, token);
+  if (caller.role !== "owner") throw new HttpError(403, "FORBIDDEN", refusal);
+  return caller;
+}
+
+function bearerToken(context: AppContext): string {
+  const header = context.req.header("authorization") ?? "";
+  return header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+}
+
+function withPageHeaders(response: Response): Response {
+  for (const [name, value] of Object.entries(PAGE_SECURITY_HEADERS)) response.headers.set(name, value);
+  return response;
 }
 
 function invalidTokenError(): HttpError {
