@@ -78,7 +78,7 @@ const TOOLS = [
     name: "teamroom_check_overlap",
     description:
       "Before editing files, ask whether other agents (in other worktrees or on teammates' machines) are changing them right now. " +
-      "Leave `files` empty to check everything this checkout has changed. If someone is, tell the user before continuing.",
+      "Leave `files` empty to check everything this checkout has changed. If someone is: stop and ask the user when your change touches the same lines or behaviour; otherwise tell the user in one line, keep their change intact, and continue.",
     input: z.object({
       files: z.array(z.string()).optional().describe("Paths relative to the repo root, or absolute."),
       sinceHours: z.number().int().positive().max(MAX_OVERLAP_WINDOW_HOURS).optional(),

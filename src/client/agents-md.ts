@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { AFTER_SHARED_EDIT, overlapRuleAsBullets } from "../core/overlap-rule.js";
 
 /** Read by Codex, Cursor, Gemini CLI (when configured), and most other coding agents. */
 export const AGENTS_MD_FILE = "AGENTS.md";
@@ -16,7 +17,9 @@ export const AGENT_INSTRUCTIONS = `## Parallel agents (teamroom)
 Other agents may be working in this repo at the same time, in other worktrees or on teammates' machines. The \`teamroom\` MCP server shows what they are changing.
 
 - When you start a task, call \`teamroom_post_note\` with your plan and the files you expect to change.
-- Before editing a file, call \`teamroom_check_overlap\` with it. If another session is changing it, tell the user who and why before you continue.
+- Before editing a file, call \`teamroom_check_overlap\` with it. If another session is changing it:
+${overlapRuleAsBullets()}
+- ${AFTER_SHARED_EDIT}
 - If a teamroom tool result starts with "Heads up", read it: another session just started changing a file you are working on.
 - Without MCP, the same works from the shell: \`teamroom note "<plan>" --files a.ts,b.ts\` and \`teamroom check <files>\`.`;
 

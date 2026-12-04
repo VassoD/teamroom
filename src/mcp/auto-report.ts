@@ -3,6 +3,7 @@ import type { WorkingState } from "../client/git.js";
 import { checkOverlap, formatOverlaps, reportPresence, reportWork, type Workspace } from "../client/workspace.js";
 import { AGENT_HEARTBEAT_INTERVAL_MS } from "../core/agents.js";
 import { overlapSignature } from "../core/overlap.js";
+import { AFTER_SHARED_EDIT, overlapRuleAsBullets } from "../core/overlap-rule.js";
 import type { FileOverlap } from "../core/types.js";
 
 export const AUTO_REPORT_INTERVAL_MS = 10_000;
@@ -69,8 +70,12 @@ export class AutoReporter {
   takeHeadsUp(): string | undefined {
     if (this.pendingOverlaps.length === 0) return undefined;
     const text = [
-      "Heads up: another session just started changing files you are changing. Tell the user before you go further.",
+      "Heads up: another session just started changing files you are changing.",
       formatOverlaps(this.pendingOverlaps),
+      "",
+      "Before your next edit to these files:",
+      overlapRuleAsBullets(""),
+      AFTER_SHARED_EDIT,
     ].join("\n");
     this.pendingOverlaps = [];
     return text;

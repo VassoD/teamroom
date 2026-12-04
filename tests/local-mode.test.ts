@@ -10,6 +10,7 @@ import { LOCAL_ROOM_ID, localStoreDir } from "../src/client/backend.js";
 import { CLAUDE_AGENT_ID, claudeHooks } from "../src/client/claude-hook.js";
 import { Git } from "../src/client/git.js";
 import { checkOverlap, openWorkspace, postNote, reportWork, type Workspace } from "../src/client/workspace.js";
+import { OVERLAP_RULE } from "../src/core/overlap-rule.js";
 import { buildDashboard } from "../src/dashboard/model.js";
 import { AutoReporter } from "../src/mcp/auto-report.js";
 
@@ -107,6 +108,7 @@ describe("local mode: parallel agents in two worktrees, no server", () => {
     expect(first.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(first.hookSpecificOutput.permissionDecisionReason).toContain("src/auth.ts");
     expect(first.hookSpecificOutput.permissionDecisionReason).toContain(worktreeA.session);
+    for (const line of OVERLAP_RULE) expect(first.hookSpecificOutput.permissionDecisionReason).toContain(line);
     expect(retry).toBe("");
     expect(otherSession).not.toBe("");
   });
@@ -168,6 +170,7 @@ describe("local mode: parallel agents in two worktrees, no server", () => {
 
     expect(headsUp).toContain("Heads up");
     expect(headsUp).toContain("src/auth.ts");
+    for (const line of OVERLAP_RULE) expect(headsUp).toContain(line);
     expect(reporter.takeHeadsUp()).toBeUndefined();
     const seenFromA = await checkOverlap(worktreeA, { files: ["src/auth.ts"] });
     expect(seenFromA.overlaps[0]?.touchedBy).toEqual([
