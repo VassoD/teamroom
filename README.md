@@ -115,6 +115,7 @@ Clean up from the main checkout with `git worktree remove --force ../try-a && gi
 - **Sessions, not people.** Every checkout (worktree, clone, agent box) is its own session. Two agents of the same developer in two worktrees warn each other.
 - **It watches, it does not ask.** Git hooks, the MCP server and agent hooks share each checkout's changes on their own, so the room stays accurate even when an agent ignores its instructions. [docs/setup.md](docs/setup.md) lists every piece `init` installs.
 - **Warnings clear themselves.** A session's newest snapshot replaces the old one, so once you merge, revert or switch branches, the warning goes away.
+- **Agents stop only when the work can collide.** When another session is in the same file, an agent stops and asks you if it would touch the same lines or behaviour (the same function, a rename, a changed signature). In a different part of the file it tells you in one line and carries on. The same rule goes into AGENTS.md, the Claude Code pause and the MCP warning.
 - **Nothing blocks for good.** A paused Claude edit goes through on retry, and git is never blocked.
 
 ## Daily use
