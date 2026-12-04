@@ -19,7 +19,7 @@ import { formatDoctor, runDoctor } from "../client/doctor.js";
 import { describeError, UsageError } from "../client/errors.js";
 import { Git, readableSessionNames } from "../client/git.js";
 import { type CliLocation, installHooks, uninstallHooks } from "../client/hooks.js";
-import { formatInviteLink, normalizeServerUrl, parseInviteLink } from "../client/invite-link.js";
+import { formatInviteLink, formatViewLink, normalizeServerUrl, parseInviteLink } from "../client/invite-link.js";
 import {
   type AgentId,
   CODEX_SNIPPET,
@@ -76,6 +76,8 @@ Start (one command, no server, no account)
   teamroom doctor                   Check the setup and say how to fix what is missing
 
 Daily use
+  teamroom ui [--port 4747] [--no-open]
+                                    The same view in your browser, in plain words
   teamroom watch [--interval 3]     Live dashboard: every session, its agent, and the files in more than one place
   teamroom check [files...]         Who else is changing these files (default: your pending changes)
   teamroom note <text> [--files a,b]   Announce a plan before acting on it
@@ -89,6 +91,7 @@ Share with teammates (optional, needs a server)
   teamroom join '<invite link>' [--name <you>]
   teamroom leave                    Back to local mode
   teamroom invite rotate            Owner only. The old invite link stops working
+  teamroom view-link [off]          Owner only. A read-only browser link for people who do not code
   teamroom member remove <name>     Owner only, or yourself
   teamroom token rotate             Replace your token, for example after a leak
 
@@ -403,8 +406,46 @@ const commands: Record<string, Command> = {
     return EXIT_OK;
   },
 
+  ui: async (args) => {
+    const { values } = parseArgs({ args, options: { port: { type: "string" }, "no-open": { type: "boolean" } } });
+    const port = parseOptionalInt(values.port, "--port");
+    const workspace = await openWorkspace(process.cwd());
+    // Loaded on demand so hooks and scripts never pay for the web server.
+    const { loadFromWorkspace, openInBrowser, startUi } = await import("../web/server.js");
+    const ui = await startUi(loadFromWorkspace(workspace), port);
+    print(`teamroom is open at ${ui.url}`);
+    print("Keep this terminal open while you use it. Press Ctrl+C to close it.");
+    if (!values["no-open"]) openInBrowser(ui.url);
+    await new Promise<void>((resolve) => {
+      process.once("SIGINT", resolve);
+      process.once("SIGTERM", resolve);
+    });
+    await ui.close();
+    return EXIT_OK;
+  },
+
   mcp: async () => {
     await runMcpServer(() => openWorkspace(process.cwd()), { autoReport: process.env[ENV.autoReport] !== "0" });
+    return EXIT_OK;
+  },
+
+  "view-link": async (args) => {
+    const action = args[0];
+    if (action !== undefined && action !== "off")
+      throw new UsageError("Use `teamroom view-link` or `teamroom view-link off`.");
+    const config = requireShared(await openWorkspace(process.cwd()));
+    const client = new ApiClient({ server: config.server, token: config.token });
+    if (action === "off") {
+      await client.disableViewKey(config.roomId);
+      print("The view link is off. Anyone who had it can no longer see the room.");
+      return EXIT_OK;
+    }
+    const viewKey = await client.rotateViewKey(config.roomId);
+    print("Anyone with this link can follow the room in their browser, without installing anything:");
+    print(`  ${formatViewLink({ server: config.server, roomId: config.roomId, viewKey })}`);
+    print("");
+    print("They see names, branches, file names and notes, never file contents, and cannot change anything.");
+    print("Running this again makes a new link and the old one stops working. `teamroom view-link off` turns it off.");
     return EXIT_OK;
   },
 

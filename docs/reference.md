@@ -3,7 +3,8 @@
 ## Commands
 
 ```sh
-teamroom watch                    # live dashboard
+teamroom ui                       # dashboard in your browser, in plain words
+teamroom watch                    # the same dashboard in the terminal
 teamroom check                    # who else is changing the files you changed
 teamroom check src/auth.ts        # or specific files
 teamroom note "renaming User to Account" --files src/user.ts,src/db/schema.ts
@@ -17,6 +18,8 @@ teamroom doctor                   # check the setup and print a fix for each pro
 ```sh
 teamroom check || echo "someone else is in these files"
 ```
+
+`teamroom ui` serves the dashboard on `http://127.0.0.1:4747` (or a free port when that one is taken) and opens your browser. It answers only on this machine, refuses requests sent under any other hostname, and stops when you close the terminal. Use `--port` to pick the port and `--no-open` to skip the browser.
 
 ## Ignoring files
 

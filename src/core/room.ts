@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sessionKey, snapshotsBySession } from "./overlap.js";
 import type { PostActivityRequest } from "./schemas.js";
-import { hashSecret, newInviteCode, newMemberToken, newRoomId, secretMatchesHash } from "./secrets.js";
+import { hashSecret, newInviteCode, newMemberToken, newRoomId, newViewKey, secretMatchesHash } from "./secrets.js";
 import type { Activity, Member, Room, RoomView } from "./types.js";
 
 export const MAX_ACTIVITY_KEPT = 1000;
@@ -74,6 +74,21 @@ export function rotateInvite(room: Room, now = new Date()): { room: Room; invite
     room: { ...room, inviteHash: hashSecret(inviteCode), updatedAt: now.toISOString() },
     inviteCode,
   };
+}
+
+/** Turns on the read-only view link, or replaces it: the previous key stops working. */
+export function rotateViewKey(room: Room, now = new Date()): { room: Room; viewKey: string } {
+  const viewKey = newViewKey();
+  return { room: { ...room, viewKeyHash: hashSecret(viewKey), updatedAt: now.toISOString() }, viewKey };
+}
+
+export function disableViewKey(room: Room, now = new Date()): Room {
+  const { viewKeyHash: _removed, ...rest } = room;
+  return { ...rest, updatedAt: now.toISOString() };
+}
+
+export function viewKeyIsValid(room: Room, viewKey: string): boolean {
+  return room.viewKeyHash !== undefined && secretMatchesHash(viewKey, room.viewKeyHash);
 }
 
 /** Issues a new token for the member. The old one stops working immediately. */

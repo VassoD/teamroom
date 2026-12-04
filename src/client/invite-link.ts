@@ -40,6 +40,20 @@ export function formatInviteLink({ server, roomId, inviteCode }: InviteLink): st
   return `${normalizeServerUrl(server)}${JOIN_SEGMENT}${roomId}#${inviteCode}`;
 }
 
+/** The room id and key go after the #, so they never reach the server's logs. */
+export function formatViewLink({
+  server,
+  roomId,
+  viewKey,
+}: {
+  server: string;
+  roomId: string;
+  viewKey: string;
+}): string {
+  const fragment = new URLSearchParams({ room: roomId, key: viewKey });
+  return `${normalizeServerUrl(server)}/view#${fragment.toString()}`;
+}
+
 export function parseInviteLink(link: string): InviteLink {
   const invalid = new UsageError(
     "That does not look like a teamroom invite link. It should look like https://server/join/room_...#tri_..."
