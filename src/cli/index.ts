@@ -17,7 +17,7 @@ import { localStoreDir } from "../client/backend.js";
 import { ENV, removeConfig, saveConfig } from "../client/config.js";
 import { formatDoctor, runDoctor } from "../client/doctor.js";
 import { describeError, UsageError } from "../client/errors.js";
-import { Git } from "../client/git.js";
+import { Git, readableSessionNames } from "../client/git.js";
 import { type CliLocation, installHooks, uninstallHooks } from "../client/hooks.js";
 import { formatInviteLink, normalizeServerUrl, parseInviteLink } from "../client/invite-link.js";
 import {
@@ -40,6 +40,7 @@ import {
   requireShared,
   type Workspace,
 } from "../client/workspace.js";
+import { collapseRepeats } from "../dashboard/model.js";
 import { runMcpServer } from "../mcp/server.js";
 import {
   DEFAULT_DATA_DIR,
@@ -364,7 +365,11 @@ const commands: Record<string, Command> = {
     const workspace = await openWorkspace(process.cwd());
     const { room, me } = await workspace.backend.getRoom(limit);
     const where = workspace.mode === "local" ? "local mode" : `shared room ${room.id}`;
-    print(`${room.name} (${where}), you are ${me}, session ${workspace.session}`);
+    const names = readableSessionNames([
+      workspace.session,
+      ...room.activity.flatMap((entry) => (entry.session ? [entry.session] : [])),
+    ]);
+    print(`${room.name} (${where}), you are ${me}, session ${names.get(workspace.session) ?? workspace.session}`);
     if (workspace.mode === "shared") {
       print(
         `Members: ${room.members.map((member) => (member.role === "owner" ? `${member.name} (owner)` : member.name)).join(", ")}`
@@ -376,10 +381,14 @@ const commands: Record<string, Command> = {
       return EXIT_OK;
     }
     print("");
-    for (const entry of [...shown].reverse()) {
+    const newestFirst = [...shown].sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+    for (const { entry, count } of collapseRepeats(newestFirst).reverse()) {
       const files = entry.files.length > 0 ? ` [${entry.files.length} file(s)]` : "";
-      const session = entry.session ? ` (${entry.session})` : "";
-      print(`${formatAge(entry.createdAt).padEnd(9)} ${entry.member}${session} ${entry.kind}: ${entry.text}${files}`);
+      const session = entry.session ? ` (${names.get(entry.session) ?? entry.session})` : "";
+      const repeats = count > 1 ? ` ×${count}` : "";
+      print(
+        `${formatAge(entry.createdAt).padEnd(9)} ${entry.member}${session} ${entry.kind}: ${entry.text}${files}${repeats}`
+      );
     }
     return EXIT_OK;
   },

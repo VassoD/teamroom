@@ -178,3 +178,21 @@ export function sessionForRepoRoot(repoRoot: string): string {
 
 /** Matches ids made by `sessionForRepoRoot`, as opposed to ones set by hand with TEAMROOM_SESSION. */
 export const DERIVED_SESSION_PATTERN = new RegExp(`-[0-9a-f]{${SESSION_HASH_LENGTH}}$`);
+
+/**
+ * Display names for session ids: `app-auth-1287d7` reads as `app-auth`. The
+ * hash stays on every id whose short name another id shares, such as two
+ * checkouts both called `web` in different folders.
+ */
+export function readableSessionNames(sessionIds: Iterable<string>): Map<string, string> {
+  const idsByShortName = new Map<string, Set<string>>();
+  for (const id of sessionIds) {
+    const shortName = id.replace(DERIVED_SESSION_PATTERN, "") || id;
+    idsByShortName.set(shortName, (idsByShortName.get(shortName) ?? new Set()).add(id));
+  }
+  const names = new Map<string, string>();
+  for (const [shortName, ids] of idsByShortName) {
+    for (const id of ids) names.set(id, ids.size === 1 ? shortName : id);
+  }
+  return names;
+}

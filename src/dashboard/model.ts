@@ -1,3 +1,4 @@
+import { readableSessionNames } from "../client/git.js";
 import { AGENT_PRESENCE_TTL_MS, agentLabel } from "../core/agents.js";
 import { normalizePath } from "../core/overlap.js";
 import type { Activity, MemberRole, RoomView } from "../core/types.js";
@@ -22,6 +23,8 @@ export interface SessionSummary {
   member: string;
   /** Checkout name, such as `web-3f2a1c`. Missing for entries posted without one. */
   session?: string;
+  /** What people see for the checkout, such as `web`, or `web-3f2a1c` when two checkouts are called `web`. */
+  label: string;
   state: SessionState;
   /** True when a coding agent posted from this session. */
   hasAgent: boolean;
@@ -58,6 +61,12 @@ export interface HotFile {
   members: string[];
 }
 
+/** One line of recent activity, standing for `count` identical entries in a row. */
+export interface RecentEntry {
+  entry: Activity;
+  count: number;
+}
+
 export interface Dashboard {
   roomName: string;
   me: string;
@@ -70,7 +79,7 @@ export interface Dashboard {
     activeAgentsByLabel: Record<string, number>;
   };
   hotFiles: HotFile[];
-  recent: Activity[];
+  recent: RecentEntry[];
 }
 
 export function sessionKey(member: string, session: string | undefined): string {
@@ -122,6 +131,7 @@ export function buildDashboard(
       key,
       member: latest.member,
       session: latest.session,
+      label: latest.session ?? NO_SESSION_LABEL,
       state: age <= ACTIVE_WINDOW_MS ? "active" : "idle",
       hasAgent: agents.length > 0,
       agents,
@@ -134,6 +144,11 @@ export function buildDashboard(
       doing: describing.text,
       lastSeen: latest.createdAt,
     });
+  }
+
+  const labels = readableSessionNames(sessions.flatMap((session) => (session.session ? [session.session] : [])));
+  for (const session of sessions) {
+    if (session.session) session.label = labels.get(session.session) ?? session.session;
   }
 
   const newestFirst = (first: SessionSummary, second: SessionSummary): number =>
@@ -175,11 +190,39 @@ export function buildDashboard(
       activeAgentsByLabel,
     },
     hotFiles: findHotFiles(sessions),
-    recent: room.activity
-      .filter((entry) => entry.kind !== "presence")
-      .sort((first, second) => second.createdAt.localeCompare(first.createdAt))
-      .slice(0, RECENT_ACTIVITY_SHOWN),
+    recent: collapseRepeats(
+      room.activity
+        .filter((entry) => entry.kind !== "presence")
+        .sort((first, second) => second.createdAt.localeCompare(first.createdAt))
+    ).slice(0, RECENT_ACTIVITY_SHOWN),
   };
+}
+
+export const NO_SESSION_LABEL = "no session";
+
+/**
+ * Folds runs of the same message from the same checkout into one line, so a
+ * session that reports "Changing 3 files" on every commit shows up once.
+ */
+export function collapseRepeats(newestFirst: Activity[]): RecentEntry[] {
+  const collapsed: RecentEntry[] = [];
+  for (const entry of newestFirst) {
+    const previous = collapsed.at(-1);
+    if (previous && isRepeat(previous.entry, entry)) previous.count += 1;
+    else collapsed.push({ entry, count: 1 });
+  }
+  return collapsed;
+}
+
+function isRepeat(first: Activity, second: Activity): boolean {
+  return (
+    first.member === second.member &&
+    first.session === second.session &&
+    first.kind === second.kind &&
+    first.text === second.text &&
+    first.source === second.source &&
+    first.agent === second.agent
+  );
 }
 
 /** Stands in for agents that connected without sending a client name. */
