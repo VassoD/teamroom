@@ -32,6 +32,7 @@ import {
 } from "../core/schemas.js";
 import type { Member, Room } from "../core/types.js";
 import { RoomNotFoundError, type RoomStore, StoreLockTimeoutError } from "../store/store.js";
+import { JOIN_HTML, JOIN_SCRIPT, JOIN_STYLES } from "../web/join-page.js";
 import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES } from "../web/page.js";
 import { buildWebDashboard } from "../web/payload.js";
 import { type Logger, silentLogger } from "./logger.js";
@@ -178,19 +179,13 @@ export function createApp({
   app.get("/health", (context) => context.json({ data: { status: "ok" } }));
 
   // Invite links point here. The invite code is in the URL fragment, which
-  // browsers never send, so this page cannot and does not reveal anything.
-  app.get("/join/:roomId", (context) =>
-    context.text(
-      [
-        "You were invited to a teamroom.",
-        "",
-        "In the git repo you work on, run:",
-        "",
-        "  npx teamroom join '<paste the full invite link here>'",
-        "",
-        "Paste the whole link, including the part after #.",
-      ].join("\n")
-    )
+  // browsers never send: the page reads it in the browser and the server never sees it.
+  app.get("/join/:roomId", (context) => withPageHeaders(context.html(JOIN_HTML)));
+  app.get("/join.css", (context) =>
+    withPageHeaders(context.body(JOIN_STYLES, 200, { "Content-Type": "text/css; charset=utf-8" }))
+  );
+  app.get("/join.js", (context) =>
+    withPageHeaders(context.body(JOIN_SCRIPT, 200, { "Content-Type": "text/javascript; charset=utf-8" }))
   );
 
   app.post("/v1/rooms", async (context) => {
