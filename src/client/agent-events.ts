@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { overlapSignature } from "../core/overlap.js";
+import { AFTER_SHARED_EDIT, overlapRuleAsBullets } from "../core/overlap-rule.js";
 import { buildDashboard, type SessionSummary } from "../dashboard/model.js";
 import { localStoreDir } from "./backend.js";
 import {
@@ -118,8 +119,10 @@ async function guardEdit(
     `teamroom: ${repoPath} is also being changed in another checkout:`,
     formatOverlaps(overlaps),
     "",
-    "This edit was paused once so you can decide. If it is still the right move, retry the same edit and it will go through.",
-    "Otherwise tell the user who else is in this file, or do other parts of the task first.",
+    "This edit was paused once so you can decide:",
+    overlapRuleAsBullets(""),
+    "To continue, retry the same edit and it will go through.",
+    AFTER_SHARED_EDIT,
   ].join("\n");
   return { type: "deny", reason };
 }
