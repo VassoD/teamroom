@@ -31,7 +31,7 @@ export function SessionDetail({ session, hotFiles, now }: SessionDetailProps): R
         <Text bold>{session.member}</Text>
         <Text dimColor>
           {" "}
-          in {session.session ?? "no session"}
+          in {session.label}
           {session.branch ? ` on ${session.branch}` : ""}
         </Text>
       </Text>

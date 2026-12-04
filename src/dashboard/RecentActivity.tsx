@@ -1,11 +1,11 @@
 import { Box, Text } from "ink";
 import { formatAge } from "../client/workspace.js";
 import { agentLabel } from "../core/agents.js";
-import type { Activity } from "../core/types.js";
+import type { RecentEntry } from "./model.js";
 import { COLORS, SYMBOLS } from "./theme.js";
 
 interface RecentActivityProps {
-  activity: Activity[];
+  activity: RecentEntry[];
   now: Date;
 }
 
@@ -14,7 +14,7 @@ export function RecentActivity({ activity, now }: RecentActivityProps): React.JS
   return (
     <Box flexDirection="column" paddingX={1} marginTop={1}>
       <Text dimColor>Recent</Text>
-      {activity.map((entry) => (
+      {activity.map(({ entry, count }) => (
         <Box key={entry.id}>
           <Box width={10} flexShrink={0}>
             <Text dimColor>{formatAge(entry.createdAt, now)}</Text>
@@ -30,7 +30,10 @@ export function RecentActivity({ activity, now }: RecentActivityProps): React.JS
             <Text dimColor>{entry.kind}</Text>
           </Box>
           <Box flexGrow={1}>
-            <Text wrap="truncate-end">{entry.text}</Text>
+            <Text wrap="truncate-end">
+              {entry.text}
+              {count > 1 && <Text dimColor> ×{count}</Text>}
+            </Text>
           </Box>
         </Box>
       ))}

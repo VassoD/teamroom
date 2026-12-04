@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Activity, RoomView } from "../src/core/types.js";
-import { buildDashboard, flattenSessions } from "../src/dashboard/model.js";
+import { buildDashboard, collapseRepeats, flattenSessions } from "../src/dashboard/model.js";
 
 const NOW = new Date("2026-09-25T12:00:00.000Z");
 
@@ -235,7 +235,7 @@ describe("buildDashboard", () => {
       NOW
     );
     expect(flattenSessions(dashboard)[0]?.doing).toBe("Renaming User");
-    expect(dashboard.recent.map((recent) => recent.kind)).toEqual(["note"]);
+    expect(dashboard.recent.map((recent) => recent.entry.kind)).toEqual(["note"]);
   });
 
   it("should attribute edited files to the agent that edited them", () => {
@@ -300,5 +300,53 @@ describe("buildDashboard", () => {
       NOW
     );
     expect(dashboard.hotFiles.map((hotFile) => hotFile.members)).toEqual([["alice", "bob"]]);
+  });
+
+  it("should label sessions by folder name, keeping the hash only when two folders share a name", () => {
+    const dashboard = buildDashboard(
+      room([
+        entry({ member: "alice", session: "app-auth-1287d7" }),
+        entry({ member: "alice", session: "web-aaaaaa" }),
+        entry({ member: "bob", session: "web-bbbbbb" }),
+      ]),
+      "alice",
+      NOW
+    );
+    const labels = Object.fromEntries(flattenSessions(dashboard).map((session) => [session.session, session.label]));
+    expect(labels).toEqual({ "app-auth-1287d7": "app-auth", "web-aaaaaa": "web-aaaaaa", "web-bbbbbb": "web-bbbbbb" });
+  });
+
+  it("should show one line for the same message repeated by the same session", () => {
+    const dashboard = buildDashboard(
+      room([
+        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(30) }),
+        entry({ kind: "note", text: "Renaming User", createdAt: minutesAgo(20) }),
+        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(10) }),
+        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(5) }),
+        entry({ member: "bob", session: "api-cccccc", text: "Changing 3 files on main.", createdAt: minutesAgo(1) }),
+      ]),
+      "alice",
+      NOW
+    );
+    expect(dashboard.recent.map(({ entry: recent, count }) => [recent.member, recent.kind, count])).toEqual([
+      ["bob", "wip", 1],
+      ["alice", "wip", 2],
+      ["alice", "note", 1],
+      ["alice", "wip", 1],
+    ]);
+  });
+});
+
+describe("collapseRepeats", () => {
+  it("should keep the newest entry of each run", () => {
+    const newest = entry({ text: "same", createdAt: minutesAgo(1) });
+    const older = entry({ text: "same", createdAt: minutesAgo(2) });
+    expect(collapseRepeats([newest, older])).toEqual([{ entry: newest, count: 2 }]);
+  });
+
+  it("should not merge the same text from two different agents", () => {
+    const fromClaude = entry({ source: "agent", agent: "claude-code", text: "same" });
+    const fromCodex = entry({ source: "agent", agent: "codex", text: "same" });
+    expect(collapseRepeats([fromClaude, fromCodex]).map(({ count }) => count)).toEqual([1, 1]);
   });
 });

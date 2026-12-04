@@ -77,11 +77,11 @@ describe("DashboardApp", () => {
     const app = render(<DashboardApp fetchRoom={fetchRoom} fixedNow={NOW} pollIntervalMs={60_000} />);
     cleanup = app.unmount;
     await waitForRender();
-    expect(app.lastFrame()).toContain("alice in web-aaaaaa on feat/theme");
+    expect(app.lastFrame()).toContain("alice in web on feat/theme");
 
     app.stdin.write(ARROW_DOWN);
     await waitForRender();
-    expect(app.lastFrame()).toContain("bob in app-bbbbbb on main");
+    expect(app.lastFrame()).toContain("bob in app on main");
   });
 
   it("should explain the problem when the room can't be read", async () => {

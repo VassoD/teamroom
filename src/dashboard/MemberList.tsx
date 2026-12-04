@@ -3,6 +3,9 @@ import { formatAge } from "../client/workspace.js";
 import { type Dashboard, type MemberSummary, type SessionSummary, sessionAgentLabel } from "./model.js";
 import { COLORS, SYMBOLS } from "./theme.js";
 
+/** Shown in the agent column when only git hooks and the CLI reported from a checkout. */
+const NO_AGENT_LABEL = "no agent";
+
 interface MemberListProps {
   dashboard: Dashboard;
   selectedKey?: string;
@@ -82,7 +85,7 @@ function SessionRow({ session, selected, hot, now }: SessionRowProps): React.JSX
       </Box>
       <Box width={20} flexShrink={0}>
         <Text wrap="truncate-end" inverse={selected}>
-          {session.session ?? "no session"}
+          {session.label}
         </Text>
       </Box>
       <Box width={18} flexShrink={0}>
@@ -96,7 +99,7 @@ function SessionRow({ session, selected, hot, now }: SessionRowProps): React.JSX
             {describeSessionAgents(session)}
           </Text>
         ) : (
-          <Text dimColor>person</Text>
+          <Text dimColor>{NO_AGENT_LABEL}</Text>
         )}
       </Box>
       <Box width={10} flexShrink={0}>
