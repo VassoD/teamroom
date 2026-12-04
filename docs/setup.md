@@ -29,6 +29,8 @@ Hooks are only written for agents the repo uses, with the same rule as the MCP c
 
 `teamroom doctor` shows which agents in the repo have hooks and which rely on MCP only.
 
+What `init` writes (its block in `AGENTS.md`, its entry in the MCP configs) never counts as work, so trying teamroom before committing those files does not flag them in every worktree. Anything else you change in those files still counts.
+
 ## Connecting other agents
 
 MCP config is written for Claude Code (`.mcp.json`) always, and for Cursor (`.cursor/mcp.json`), Gemini CLI (`.gemini/settings.json`) and Codex (`.codex/config.toml`) when the repo already has that folder. Force one with `teamroom init --agents codex,gemini`.

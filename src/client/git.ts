@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { GitError } from "./errors.js";
+import { isSetupFile, isSetupOnlyChange } from "./setup-files.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -124,8 +126,36 @@ export class Git {
     const changed = stillDifferent
       ? changedSinceMergeBase.filter((file) => stillDifferent.has(file))
       : changedSinceMergeBase;
-    const files = [...new Set([...changed, ...staged, ...untracked])].sort();
+    const candidates = [...new Set([...changed, ...staged, ...untracked])].sort();
+    const setupOnly = await this.setupOnlyChanges(candidates, commit ? mergeBase || "HEAD" : undefined);
+    const files = candidates.filter((file) => !setupOnly.has(file));
     return { branch, commit, baseRef: mergeBase ? baseRef : undefined, files };
+  }
+
+  /**
+   * Files whose only difference from `base` is what `teamroom init` wrote, such
+   * as its block in AGENTS.md. They are setup, not work, so they never count as overlap.
+   */
+  private async setupOnlyChanges(files: string[], base: string | undefined): Promise<Set<string>> {
+    const candidates = files.filter(isSetupFile);
+    if (candidates.length === 0) return new Set();
+    const root = await this.repoRoot();
+    const results = await Promise.all(
+      candidates.map(async (file) => {
+        const [baseContent, currentContent] = await Promise.all([
+          base ? this.contentAt(base, file) : Promise.resolve(undefined),
+          fs.readFile(path.join(root, file), "utf8").catch(() => undefined),
+        ]);
+        return isSetupOnlyChange(file, baseContent, currentContent) ? file : undefined;
+      })
+    );
+    return new Set(results.filter((file): file is string => file !== undefined));
+  }
+
+  /** The file as committed at `revision`, or undefined when it did not exist there. */
+  private async contentAt(revision: string, file: string): Promise<string | undefined> {
+    const result = await this.run(["show", `${revision}:${file}`], this.cwd);
+    return result.exitCode === 0 ? result.stdout : undefined;
   }
 
   /**
