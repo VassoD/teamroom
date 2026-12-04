@@ -4,8 +4,8 @@ import path from "node:path";
 /** Read by Codex, Cursor, Gemini CLI (when configured), and most other coding agents. */
 export const AGENTS_MD_FILE = "AGENTS.md";
 
-const BLOCK_START = "<!-- teamroom:start -->";
-const BLOCK_END = "<!-- teamroom:end -->";
+export const BLOCK_START = "<!-- teamroom:start -->";
+export const BLOCK_END = "<!-- teamroom:end -->";
 
 /**
  * Agents without hooks only learn about teamroom from their instructions, so
