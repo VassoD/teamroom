@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findOverlaps } from "../src/core/overlap.js";
 import type { ActivityInput } from "../src/core/room.js";
-import { appendActivity, createRoom, MAX_ACTIVITY_KEPT } from "../src/core/room.js";
+import { appendActivity, createRoom, MAX_ACTIVITY_BYTES, MAX_ACTIVITY_KEPT } from "../src/core/room.js";
 
 function heartbeat(instance: string): ActivityInput {
   return { kind: "presence", source: "agent", agent: "claude-code", instance, text: "running", files: [] };
@@ -92,5 +92,29 @@ describe("appendActivity", () => {
 
     expect(room.activity).toHaveLength(MAX_ACTIVITY_KEPT);
     expect(room.activity[0]?.text).toBe("note 1");
+  });
+
+  it("should keep a room's activity under its size limit, sparing other sessions' current snapshots", () => {
+    let { room } = createRoom("Core", "ada");
+    room = appendActivity(room, "bo", {
+      kind: "wip",
+      source: "hook",
+      session: "bo-wt",
+      text: "Changing 1 file.",
+      files: ["src/auth.ts"],
+    }).room;
+    const longPaths = Array.from({ length: 200 }, (_value, index) => `src/${"deep/".repeat(50)}file-${index}.ts`);
+    for (let index = 0; index < 200; index += 1) {
+      room = appendActivity(room, "ada", {
+        kind: "edit",
+        source: "agent",
+        session: "ada-wt",
+        text: "edit",
+        files: longPaths,
+      }).room;
+    }
+
+    expect(Buffer.byteLength(JSON.stringify(room.activity))).toBeLessThanOrEqual(MAX_ACTIVITY_BYTES);
+    expect(room.activity.some((entry) => entry.session === "bo-wt")).toBe(true);
   });
 });

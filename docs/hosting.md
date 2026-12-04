@@ -1,6 +1,6 @@
 # Hosting a teamroom server
 
-You only need a server for team mode. Parallel agents on one machine coordinate through `.git/teamroom/` with no server at all (`teamroom init`).
+You only need your own server if team mode should not use the public one (see [team-mode.md](team-mode.md#the-public-server)). Parallel agents on one machine coordinate through `.git/teamroom/` with no server at all (`teamroom init`).
 
 In team mode, everyone runs the `teamroom` CLI and their agents on their own machine. Only the room server is shared. It is one small Node process that stores rooms as JSON files.
 
@@ -21,8 +21,10 @@ In team mode, everyone runs the `teamroom` CLI and their agents on their own mac
 | `TEAMROOM_DATA_DIR` | `--data-dir` | `.teamroom-data` | Where room files live |
 | `TEAMROOM_TRUST_PROXY` | `--trust-proxy` | `false` | Take the client IP from `X-Forwarded-For` (the entry your proxy appended). Enable only behind a proxy you control. |
 | `TEAMROOM_CREATE_KEY` | | unset | When set, creating a room requires this key. Joining with an invite link never does. At least 16 characters. |
+| `TEAMROOM_MAX_ROOMS` | | unlimited | When set, creating a room fails with `SERVER_FULL` once the server holds this many. Each room stays under about 512 KB, so size it to your disk. |
+| `TEAMROOM_IDLE_ROOM_DAYS` | | kept forever | When set, rooms nothing has changed for this many days are deleted, at start and every 6 hours. |
 
-On a public server, set `TEAMROOM_CREATE_KEY` so strangers cannot create rooms on your disk. People who create rooms pass it with `teamroom create --create-key <key>` or the same environment variable.
+On a public server, either set `TEAMROOM_CREATE_KEY` so strangers cannot create rooms on your disk, or leave creation open and set `TEAMROOM_MAX_ROOMS` and `TEAMROOM_IDLE_ROOM_DAYS` so it cannot fill up, as the public server does. People who create rooms pass it with `teamroom create --create-key <key>` or the same environment variable.
 
 ## Fly.io
 

@@ -131,7 +131,14 @@ More commands, `.teamroomignore`, environment variables and limits are in [docs/
 
 ## Team mode
 
-Local mode covers every worktree on one machine. To include teammates and their agents on other machines, run a small server and point the repo at it with `teamroom create --server <url>`. Teammates join with the invite link it prints. For people who do not code, `teamroom view-link` prints a read-only link to the same dashboard in the browser. See [docs/team-mode.md](docs/team-mode.md) and [docs/hosting.md](docs/hosting.md).
+Local mode covers every worktree on one machine. To include teammates and their agents on other machines:
+
+```sh
+teamroom create        # makes a room on the public teamroom server and prints an invite link
+teamroom view-link     # a read-only browser link for people who do not code
+```
+
+Teammates open the invite link: it shows the two commands to run. The public server keeps names, branches, file paths and notes, never file contents, and deletes rooms nobody has used for 30 days. To keep that on your own machine instead, run a server and pass `--server <url>`. See [docs/team-mode.md](docs/team-mode.md) and [docs/hosting.md](docs/hosting.md).
 
 ## How it compares
 

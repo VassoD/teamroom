@@ -84,7 +84,7 @@ async function liveSessions(git: Git): Promise<Set<string> | undefined> {
 export function requireShared(workspace: Workspace): TeamroomConfig {
   if (!workspace.config) {
     throw new ConfigError(
-      "This repo is in local mode, which has no invites or members to manage. Share it with `teamroom create --server <url>` first."
+      "This repo is in local mode, which has no invites or members to manage. Share it with `teamroom create` first."
     );
   }
   return workspace.config;

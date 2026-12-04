@@ -29,4 +29,11 @@ export interface RoomStore {
   create(room: Room): Promise<void>;
   get(roomId: string): Promise<Room | null>;
   update(roomId: string, mutate: (room: Room) => Room): Promise<Room>;
+  count(): Promise<number>;
+  /** Deletes rooms nothing has changed since `cutoff` and returns how many went. */
+  deleteIdle(cutoff: Date): Promise<number>;
+}
+
+export function isIdleSince(room: Room, cutoff: Date): boolean {
+  return Date.parse(room.updatedAt) < cutoff.getTime();
 }

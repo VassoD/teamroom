@@ -442,9 +442,10 @@ teamroom check src/theme.ts   <span class="c"># who else is in this file</span><
       </li>
       <li>
         <h3>Optional: bring in teammates</h3>
-        <pre><code>teamroom create --server https://teamroom.example.com
-teamroom join '&lt;invite link&gt;'   <span class="c"># on their machines</span></code></pre>
-        <p>Needs a server your team can reach: <code>teamroom serve</code>, or the Docker image on Fly.io.</p>
+        <pre><code>teamroom create                 <span class="c"># prints an invite link</span>
+teamroom join '&lt;invite link&gt;'   <span class="c"># on their machines</span>
+teamroom view-link              <span class="c"># read-only page for your manager</span></code></pre>
+        <p>Rooms live on the public teamroom server: names, branches, file paths and notes, never file contents. Prefer your own? Run <code>teamroom serve</code> and pass <code>--server</code>.</p>
       </li>
     </ol>
   </div>

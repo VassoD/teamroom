@@ -2,6 +2,7 @@ import { type ServerType, serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import { FileRoomStore } from "../store/file-store.js";
+import type { RoomStore } from "../store/store.js";
 import { createApp } from "./app.js";
 import { jsonLogger } from "./logger.js";
 
@@ -17,6 +18,10 @@ export interface ServeOptions {
   trustProxy: boolean;
   /** When set, creating a room requires this key. Joining with an invite link never does. */
   createKey?: string;
+  /** When set, creating a room fails once the server holds this many. */
+  maxRooms?: number;
+  /** When set, rooms nothing has changed for this many days are deleted. */
+  idleRoomDays?: number;
 }
 
 /** Environment variables `teamroom serve` reads, so hosting platforms can configure it without flags. */
@@ -26,6 +31,8 @@ export const SERVE_ENV = {
   dataDir: "TEAMROOM_DATA_DIR",
   trustProxy: "TEAMROOM_TRUST_PROXY",
   createKey: "TEAMROOM_CREATE_KEY",
+  maxRooms: "TEAMROOM_MAX_ROOMS",
+  idleRoomDays: "TEAMROOM_IDLE_ROOM_DAYS",
 } as const;
 
 export interface ServeFlags {
@@ -46,6 +53,9 @@ const MIN_PORT = 1;
 const MAX_PORT = 65_535;
 const MIN_CREATE_KEY_LENGTH = 16;
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Idle rooms are looked for at start and then this often. */
+const IDLE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** Flags win over environment variables, which win over defaults. */
 export function resolveServeOptions(flags: ServeFlags, env: NodeJS.ProcessEnv = process.env): ServeOptions {
@@ -62,11 +72,23 @@ export function resolveServeOptions(flags: ServeFlags, env: NodeJS.ProcessEnv = 
 
   return {
     port,
+    maxRooms: optionalPositiveInteger(env, SERVE_ENV.maxRooms),
+    idleRoomDays: optionalPositiveInteger(env, SERVE_ENV.idleRoomDays),
     host: flags.host ?? (env[SERVE_ENV.host] || DEFAULT_HOST),
     dataDir: flags.dataDir ?? (env[SERVE_ENV.dataDir] || DEFAULT_DATA_DIR),
     trustProxy: flags.trustProxy ?? TRUTHY.has((env[SERVE_ENV.trustProxy] ?? "").toLowerCase()),
     createKey,
   };
+}
+
+function optionalPositiveInteger(env: NodeJS.ProcessEnv, name: string): number | undefined {
+  const raw = env[name]?.trim();
+  if (!raw) return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new ServeConfigError(`${name} must be a whole number of 1 or more, got "${raw}".`);
+  }
+  return value;
 }
 
 /**
@@ -130,26 +152,48 @@ export function startServer(
     return getConnInfo(context).remote.address ?? "unknown";
   };
 
+  const store = new FileRoomStore(options.dataDir);
   const app = createApp({
-    store: new FileRoomStore(options.dataDir),
+    store,
     logger: jsonLogger,
     getClientAddress,
     createKey: options.createKey,
+    maxRooms: options.maxRooms,
   });
+  const stopSweeping = options.idleRoomDays ? sweepIdleRooms(store, options.idleRoomDays) : undefined;
   const server = serve({ fetch: app.fetch, port: options.port, hostname: options.host }, (info) => {
     jsonLogger("info", "teamroom server listening", {
       url: `http://${info.address}:${info.port}`,
       dataDir: options.dataDir,
       roomCreation: options.createKey ? "requires create key" : "open",
+      maxRooms: options.maxRooms ?? "unlimited",
+      idleRoomDays: options.idleRoomDays ?? "kept forever",
     });
   });
 
   server.once("error", onListenError);
 
   const shutdown = (): void => {
+    stopSweeping?.();
     server.close(() => process.exit(0));
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
   return server;
+}
+
+/** Deletes rooms idle for `days` now and every few hours after. Returns a function that stops it. */
+export function sweepIdleRooms(store: RoomStore, days: number, now: () => Date = () => new Date()): () => void {
+  const sweep = async (): Promise<void> => {
+    try {
+      const deleted = await store.deleteIdle(new Date(now().getTime() - days * DAY_MS));
+      if (deleted > 0) jsonLogger("info", "idle rooms deleted", { deleted, idleRoomDays: days });
+    } catch (error) {
+      jsonLogger("error", "idle room sweep failed", { error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  void sweep();
+  const timer = setInterval(() => void sweep(), IDLE_SWEEP_INTERVAL_MS);
+  timer.unref();
+  return () => clearInterval(timer);
 }

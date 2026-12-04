@@ -5,6 +5,11 @@ import { hashSecret, newInviteCode, newMemberToken, newRoomId, newViewKey, secre
 import type { Activity, Member, Room, RoomView } from "./types.js";
 
 export const MAX_ACTIVITY_KEPT = 1000;
+/**
+ * Keeps one room's file small whatever its members post: 1000 entries of 200
+ * long paths would otherwise reach about 60 MB, and a public server holds many rooms.
+ */
+export const MAX_ACTIVITY_BYTES = 512 * 1024;
 export const MAX_MEMBERS = 100;
 /** Activity entries returned when a reader does not ask for a specific number. */
 export const DEFAULT_ACTIVITY_LIMIT = 50;
@@ -139,29 +144,39 @@ export function appendActivity(
 }
 
 /**
- * Drops the oldest entries over the limit, but spares the snapshots each
- * session's state is read from: they are current state, not history, and a
- * quiet session with pending changes must not vanish because others are busy.
+ * Drops the oldest entries over the count or size limit, but spares the
+ * snapshots each session's state is read from: they are current state, not
+ * history, and a quiet session with pending changes must not vanish because
+ * others are busy. Only when current state alone is over a limit, which takes
+ * that many sessions, do the oldest snapshots go too.
  */
 function trimActivity(activity: Activity[]): Activity[] {
-  let excess = activity.length - MAX_ACTIVITY_KEPT;
-  if (excess <= 0) return activity;
+  const sizes = activity.map(entrySize);
+  let count = activity.length;
+  let bytes = sizes.reduce((total, size) => total + size, 0);
+  const withinLimits = (): boolean => count <= MAX_ACTIVITY_KEPT && bytes <= MAX_ACTIVITY_BYTES;
+  if (withinLimits()) return activity;
 
   const current = new Set(
     [...snapshotsBySession(activity).values()].flatMap(({ latest, latestWithFiles }) =>
       latestWithFiles ? [latest.id, latestWithFiles.id] : [latest.id]
     )
   );
-  const dropped = new Set<string>();
-  for (const entry of activity) {
-    if (excess === 0) break;
-    if (current.has(entry.id)) continue;
-    dropped.add(entry.id);
-    excess -= 1;
+  const dropped = new Set<number>();
+  for (const spareCurrent of [true, false]) {
+    for (const [index, entry] of activity.entries()) {
+      if (withinLimits()) break;
+      if (dropped.has(index) || (spareCurrent && current.has(entry.id))) continue;
+      dropped.add(index);
+      count -= 1;
+      bytes -= sizes[index] ?? 0;
+    }
   }
-  const kept = activity.filter((entry) => !dropped.has(entry.id));
-  // Only when snapshots alone exceed the limit, which takes that many sessions.
-  return kept.slice(-MAX_ACTIVITY_KEPT);
+  return activity.filter((_entry, index) => !dropped.has(index));
+}
+
+function entrySize(entry: Activity): number {
+  return Buffer.byteLength(JSON.stringify(entry), "utf8");
 }
 
 /**

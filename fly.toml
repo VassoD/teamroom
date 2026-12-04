@@ -8,6 +8,9 @@ primary_region = "cdg"
 
 [env]
   TEAMROOM_TRUST_PROXY = "true"
+  # A 1 GB volume holds about 2000 rooms of 512 KB; stop well before that.
+  TEAMROOM_MAX_ROOMS = "1500"
+  TEAMROOM_IDLE_ROOM_DAYS = "30"
 
 # Rooms live on this volume. One volume means one machine: do not scale out.
 [mounts]

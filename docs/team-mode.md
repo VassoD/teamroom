@@ -1,19 +1,23 @@
 # Team mode
 
-Local mode covers every worktree on one machine. To include teammates and their agents on other machines, run a server somewhere your team can reach:
+Local mode covers every worktree on one machine. To include teammates and their agents on other machines, put the repo in a room on a server everyone can reach. By default that is the public teamroom server, so there is nothing to host.
 
-```sh
-npx teamroom serve --host 0.0.0.0 --port 8787 --data-dir /var/lib/teamroom
-```
+## The public server
 
-Put it behind HTTPS, and pass `--trust-proxy` only when that proxy sets `X-Forwarded-For`. [hosting.md](hosting.md) covers Fly.io, Docker, the environment variables, and how to restrict who can create rooms.
+`teamroom create` uses https://teamroom.fly.dev unless you pass `--server` or set `TEAMROOM_SERVER`.
+
+- **What it keeps:** member names, branch names, commit ids, file paths and short notes. Never file contents. Tokens and invite codes are stored as SHA-256 hashes.
+- **For how long:** a room nobody has used for 30 days is deleted.
+- **Limits:** each room keeps its most recent activity, up to 512 KB. When the server holds as many rooms as it can, creating one fails with a clear message until space frees up.
+
+If file paths and branch names should stay inside your company, run your own server: [hosting.md](hosting.md) covers Fly.io and Docker. Then pass `--server https://your-server` to `teamroom create`.
 
 ## Create and join a room
 
 In your repo, one person creates the room:
 
 ```sh
-teamroom create --server https://teamroom.example.com
+teamroom create
 ```
 
 It names the room after the repo folder and you after your git `user.name` (override with `--room-name` and `--name`), sets up the repo like `init`, and prints an invite link. Anyone who has the link can join, so share it privately. Teammates run, inside their clone:
