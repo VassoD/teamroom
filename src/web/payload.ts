@@ -1,7 +1,7 @@
 import type { BackendMode } from "../client/backend.js";
 import { readableSessionNames } from "../client/git.js";
 import { agentLabel } from "../core/agents.js";
-import type { ActivityKind, RoomView } from "../core/types.js";
+import type { Activity, ActivityKind, RoomView } from "../core/types.js";
 import { buildDashboard, collapseRepeats, sessionAgentLabel, sessionKey } from "../dashboard/model.js";
 
 /** How many lines of history the page lists. */
@@ -18,6 +18,11 @@ export interface WebSession {
   member: string;
   /** Folder name of the checkout, such as `app-auth`. */
   label: string;
+  /**
+   * The folder, shown only when this person works in more than one, so a
+   * reader sees people rather than folder names whenever that is enough.
+   */
+  place?: string;
   /** The checkout the page was opened from. */
   isHere: boolean;
   isMine: boolean;
@@ -28,6 +33,8 @@ export interface WebSession {
   doing: string;
   /** The session's latest announced plan, while it still has changes in progress. */
   plan?: string;
+  /** Files named in the session's latest plan: what it intends to change, changed yet or not. */
+  plannedFiles: string[];
   files: WebFile[];
   lastSeen: string;
 }
@@ -37,14 +44,29 @@ export interface WebSharedFile {
   sessionKeys: string[];
 }
 
+/**
+ * A file someone plans to change while someone else is changing it, or that
+ * several people plan to change: a collision teamroom saw coming, before both edited it.
+ */
+export interface WebPlannedFile {
+  path: string;
+  /** Sessions whose plan names the file but that have not changed it. */
+  plannedBy: string[];
+  /** Sessions changing it now. */
+  changingBy: string[];
+}
+
 export type WebActivityKind = Exclude<ActivityKind, "presence">;
 
 export interface WebActivity {
   id: string;
   member: string;
   sessionLabel?: string;
+  /** The folder, only when the person works in more than one (see WebSession.place). */
+  place?: string;
   kind: WebActivityKind;
   text: string;
+  files: string[];
   agent?: string;
   at: string;
   /** Identical messages in a row from the same place, folded into this one. */
@@ -57,6 +79,7 @@ export interface WebDashboard {
   me: string;
   sessions: WebSession[];
   sharedFiles: WebSharedFile[];
+  plannedFiles: WebPlannedFile[];
   recent: WebActivity[];
   updatedAt: string;
 }
@@ -76,64 +99,127 @@ export function buildWebDashboard({
   me,
   mode,
   here,
-  isIgnored,
+  isIgnored = () => false,
   now = new Date(),
 }: WebDashboardInput): WebDashboard {
   const dashboard = buildDashboard(room, me, now, isIgnored);
   const sharedPaths = new Set(dashboard.hotFiles.map((hotFile) => hotFile.file));
-  const latestPlan = new Map<string, string>();
+  const latestNote = new Map<string, Activity>();
   const notesOldestFirst = room.activity
     .filter((entry) => entry.kind === "note")
     .sort((first, second) => first.createdAt.localeCompare(second.createdAt));
-  for (const note of notesOldestFirst) latestPlan.set(sessionKey(note.member, note.session), note.text);
+  for (const note of notesOldestFirst) latestNote.set(sessionKey(note.member, note.session), note);
+  const lastWorkedAt = new Map<string, string>();
+  for (const entry of room.activity) {
+    if (entry.kind !== "wip" || entry.files.length === 0) continue;
+    const key = sessionKey(entry.member, entry.session);
+    if (entry.createdAt > (lastWorkedAt.get(key) ?? "")) lastWorkedAt.set(key, entry.createdAt);
+  }
+  // A plan stands while its work is in progress, or before it has started; once the files were changed and are done, it is history.
+  const planStands = (key: string, note: Activity | undefined, changingNow: boolean): note is Activity =>
+    note !== undefined && (changingNow || (lastWorkedAt.get(key) ?? "") < note.createdAt);
+
+  const sessionCount = new Map<string, number>();
+  for (const member of dashboard.members) sessionCount.set(member.name, member.sessions.length);
+  const placeFor = (member: string, label: string | undefined): string | undefined =>
+    (sessionCount.get(member) ?? 0) > 1 ? label : undefined;
 
   const sessions: WebSession[] = dashboard.members.flatMap((member) =>
     member.sessions.map((session) => {
       const latestAgent = session.agents[0];
+      const note = latestNote.get(session.key);
       return {
         key: session.key,
         member: session.member,
         label: session.label,
+        place: placeFor(session.member, session.label),
         isHere: member.isMe && session.session === here,
         isMine: member.isMe,
         branch: session.branch,
         agent: latestAgent ? sessionAgentLabel(latestAgent) : undefined,
         active: session.state === "active",
         doing: session.doing,
-        plan: session.files.length > 0 ? latestPlan.get(session.key) : undefined,
+        plan: session.files.length > 0 ? note?.text : undefined,
+        plannedFiles: planStands(session.key, note, session.files.length > 0)
+          ? note.files.filter((file) => !isIgnored(file))
+          : [],
         files: session.files.map((path) => ({ path, shared: sharedPaths.has(path) })),
         lastSeen: session.lastSeen,
       };
     })
   );
 
+  // A plan already on a session's card would only repeat itself in the history.
+  const onCards = new Set(
+    dashboard.members.flatMap((member) =>
+      member.sessions.flatMap((session) => {
+        const note = latestNote.get(session.key);
+        const shownAsPlan = session.files.length > 0 && note ? [note.id] : [];
+        return [...shownAsPlan, session.doingId];
+      })
+    )
+  );
   const labelBySession = new Map(
     dashboard.members.flatMap((member) => member.sessions.map((session) => [session.session, session.label]))
   );
   const fallbackNames = readableSessionNames(room.activity.flatMap((entry) => (entry.session ? [entry.session] : [])));
+  const worthShowing = (entry: Activity): boolean => {
+    if (entry.kind === "presence") return false;
+    if (entry.kind === "note" && onCards.has(entry.id)) return false;
+    // "No pending changes" says nothing to a reader: a snapshot only matters when it lists files.
+    return entry.kind !== "wip" || entry.files.length > 0;
+  };
   const newestFirst = room.activity
-    .filter((entry) => entry.kind !== "presence")
+    .filter(worthShowing)
     .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 
   const recent: WebActivity[] = collapseRepeats(newestFirst)
     .slice(0, WEB_RECENT_SHOWN)
-    .map(({ entry, count }) => ({
-      id: entry.id,
-      member: entry.member,
-      sessionLabel: entry.session ? (labelBySession.get(entry.session) ?? fallbackNames.get(entry.session)) : undefined,
-      kind: entry.kind as WebActivityKind,
-      text: entry.text,
-      agent: entry.source === "agent" ? agentLabel(entry.agent) : undefined,
-      at: entry.createdAt,
-      count,
-    }));
+    .map(({ entry, count }) => {
+      const sessionLabel = entry.session
+        ? (labelBySession.get(entry.session) ?? fallbackNames.get(entry.session))
+        : undefined;
+      return {
+        id: entry.id,
+        member: entry.member,
+        sessionLabel,
+        place: placeFor(entry.member, sessionLabel),
+        kind: entry.kind as WebActivityKind,
+        text: entry.text,
+        files: entry.files.filter((file) => !isIgnored(file)),
+        agent: entry.source === "agent" ? agentLabel(entry.agent) : undefined,
+        at: entry.createdAt,
+        count,
+      };
+    });
 
   return {
     room: { name: room.name, mode, people: room.members.length },
     me,
     sessions,
     sharedFiles: dashboard.hotFiles.map((hotFile) => ({ path: hotFile.file, sessionKeys: hotFile.sessions })),
+    plannedFiles: findPlannedFiles(sessions, sharedPaths),
     recent,
     updatedAt: now.toISOString(),
   };
+}
+
+function findPlannedFiles(sessions: WebSession[], alreadyShared: Set<string>): WebPlannedFile[] {
+  const byPath = new Map<string, WebPlannedFile>();
+  const entryFor = (path: string): WebPlannedFile => {
+    const existing = byPath.get(path) ?? { path, plannedBy: [], changingBy: [] };
+    byPath.set(path, existing);
+    return existing;
+  };
+  for (const session of sessions) {
+    const changing = new Set(session.files.map((file) => file.path));
+    for (const path of changing) entryFor(path).changingBy.push(session.key);
+    for (const path of session.plannedFiles) {
+      if (!changing.has(path)) entryFor(path).plannedBy.push(session.key);
+    }
+  }
+  return [...byPath.values()]
+    .filter((file) => !alreadyShared.has(file.path) && file.plannedBy.length > 0)
+    .filter((file) => file.changingBy.length > 0 || file.plannedBy.length > 1)
+    .sort((first, second) => first.path.localeCompare(second.path));
 }

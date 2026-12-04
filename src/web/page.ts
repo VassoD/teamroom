@@ -31,7 +31,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
 <header class="top">
   <p class="brand"><span class="dot" aria-hidden="true"></span>teamroom</p>
   <p class="where" id="where">Loading the room…</p>
-  <p class="updated" id="updated"></p>
+  <p class="live" id="live"><span class="pulse" aria-hidden="true"></span><span id="updated">Connecting</span></p>
 </header>
 <p class="problem" id="problem" role="status" hidden></p>
 <main>
@@ -39,7 +39,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <div class="columns">
     <section aria-labelledby="who-title">
       <h2 id="who-title">Who is working</h2>
-      <ul class="sessions" id="sessions"></ul>
+      <ul class="people" id="sessions"></ul>
     </section>
     <section aria-labelledby="log-title">
       <h2 id="log-title">What happened</h2>
@@ -48,10 +48,12 @@ export const PAGE_HTML = `<!DOCTYPE html>
   </div>
 </main>
 <footer class="how">
-  <h2>How this works</h2>
-  <p>Every folder where someone works on this project shares the names of the files it is changing, never what is in them.</p>
-  <p>When two places change the same file, it shows up at the top of this page, and coding agents get a heads-up before they edit it.</p>
-  <p id="closing">This page updates on its own. To close it, stop the terminal that opened it.</p>
+  <details>
+    <summary>How this works</summary>
+    <p>Every folder where someone works on this project shares the names of the files it is changing, never what is in them.</p>
+    <p>When two people change the same file, or one plans to change a file another is already changing, it shows up at the top of this page, and their coding agents are told before they edit it.</p>
+    <p id="closing">This page updates on its own. To close it, stop the terminal that opened it.</p>
+  </details>
 </footer>
 </body>
 </html>
@@ -93,79 +95,111 @@ html { background: var(--paper); color: var(--ink); font-family: var(--words); f
 body { margin: 0 auto; max-width: 1120px; padding: 24px 28px 64px; }
 h1, h2, p, ul, ol { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
-.mono { font-family: var(--code); font-size: 0.86em; }
+button { font: inherit; }
+:focus-visible { outline: 3px solid var(--overlap); outline-offset: 2px; border-radius: var(--radius-chip); }
 
 .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
 .brand { font-weight: 800; letter-spacing: -0.02em; font-size: 18px; display: flex; align-items: center; gap: 8px; }
 .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--overlap); box-shadow: 0 0 0 3px color-mix(in srgb, var(--overlap) 35%, transparent); }
 .where { color: var(--muted); }
 .where strong { color: var(--ink); font-weight: 700; }
-.updated { margin-left: auto; color: var(--muted); font-size: 13px; }
+.live { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
+.live.ok .pulse { background: var(--working); }
+@media (prefers-reduced-motion: no-preference) {
+  .live.ok .pulse { animation: pulse 2.4s ease-out infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--working) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+}
 
 .problem { margin-top: 16px; padding: 10px 14px; border-radius: var(--radius-chip); background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--overlap); }
 
-.verdict { padding: 48px 0 40px; }
-.verdict h1 { max-width: 24ch; font-size: clamp(30px, 4.4vw, 48px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.04; }
-.verdict h1 .mono { font-size: 0.82em; font-weight: 700; letter-spacing: -0.02em; }
-.verdict > p { margin-top: 14px; color: var(--muted); font-size: 18px; max-width: 60ch; }
+.verdict { padding: 52px 0 44px; }
+.verdict h1 { max-width: 26ch; font-size: clamp(30px, 4.4vw, 50px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.06; text-wrap: balance; }
+.verdict h1 .file { font-family: var(--code); font-size: 0.8em; font-weight: 700; letter-spacing: -0.02em; }
+.verdict > p { margin-top: 16px; color: var(--muted); font-size: 18px; max-width: 58ch; }
 mark { color: inherit; background: linear-gradient(transparent 60%, var(--mark-band) 60%, var(--mark-band) 92%, transparent 92%) no-repeat; background-size: 100% 100%; }
+mark.coming { background: none; text-decoration: underline 0.14em dashed var(--overlap); text-underline-offset: 0.16em; }
 @media (prefers-reduced-motion: no-preference) {
   mark.arrive { animation: band 700ms cubic-bezier(.2,.7,.2,1) both; }
   @keyframes band { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
 }
 
-.meets { margin-top: 32px; display: grid; gap: 20px; max-width: 920px; }
+.meets { margin-top: 34px; display: grid; gap: 22px; max-width: 940px; }
 .meet { position: relative; display: grid; gap: 16px; align-items: stretch; }
 .meet.two { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-.meet.two .file { align-self: center; }
+.meet.two .shared-file { align-self: center; }
 .meet.two::before { content: ""; position: absolute; left: 12%; right: 12%; top: 50%; border-top: 2px solid var(--overlap); }
+.meet.two.coming::before { border-top-style: dashed; }
 .meet.many { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.meet.many .file { grid-column: 1 / -1; justify-self: start; }
-.meet .file { position: relative; font-family: var(--code); font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-chip); background: var(--overlap); color: var(--overlap-ink); }
+.meet.many .shared-file { grid-column: 1 / -1; justify-self: start; }
+.shared-file .dir { opacity: 0.7; font-weight: 500; }
+.shared-file { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; font-family: var(--code); font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-chip); background: var(--overlap); color: var(--overlap-ink); }
+.coming .shared-file { background: var(--surface); color: var(--ink); border: 2px dashed var(--overlap); }
 .touch { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); padding: 14px 16px; }
+.touch .head { display: flex; align-items: center; gap: 10px; }
 .touch .name { font-weight: 700; font-size: 17px; }
-.touch .who { color: var(--muted); font-size: 14px; }
-.touch .plan { margin-top: 10px; overflow-wrap: anywhere; }
+.touch .role { color: var(--muted); font-size: 14px; }
+.touch .text { margin-top: 10px; }
 
-.columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 40px; padding-top: 32px; border-top: 1px solid var(--rule); }
-.columns h2, .how h2 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 44px; padding-top: 32px; border-top: 1px solid var(--rule); }
+.columns h2 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
 
-.sessions { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); }
-.session { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 12px; padding: 16px 18px; }
-.session + .session { border-top: 1px solid var(--rule); }
-.state { width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; border: 2px solid var(--rule); }
-.state.on { background: var(--working); border-color: var(--working); }
-.session .title { font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.session .here { font-weight: 500; font-size: 13px; color: var(--muted); }
-.session .age { color: var(--muted); font-size: 13px; white-space: nowrap; }
-.session .meta, .session .doing, .session .files { grid-column: 2 / 4; }
-.session .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--ink); color: var(--paper); }
+.avatar.small { width: 26px; height: 26px; font-size: 12px; }
+
+.people { display: grid; gap: 12px; }
+.person { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; }
+.person.waiting { border-color: var(--overlap); box-shadow: inset 3px 0 0 var(--overlap); }
+.person .avatar { grid-row: span 2; align-self: start; }
+.person .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.person .name { font-weight: 700; font-size: 17px; }
+.person .place { color: var(--muted); font-size: 14px; }
+.status { margin-left: auto; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--rule); }
+.status.on::before { background: var(--working); border-color: var(--working); }
+.status.wait::before { background: var(--overlap); border-color: var(--overlap); }
+.person .meta { color: var(--muted); font-size: 14px; }
+.person .meta .branch { font-family: var(--code); font-size: 13px; }
+.person .body { grid-column: 1 / -1; margin-top: 10px; }
 .agent { color: var(--agent); font-weight: 600; }
-.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.chip { font-family: var(--code); font-size: 12.5px; padding: 1px 7px; border-radius: var(--radius-chip); border: 1px solid var(--rule); background: var(--paper); overflow-wrap: anywhere; }
+
+.clamp { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.clamp.two { -webkit-line-clamp: 2; }
+.clamp.open { display: block; }
+.toggle { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--agent); font-size: 14px; font-weight: 600; cursor: pointer; }
+
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { font-family: var(--code); font-size: 12.5px; padding: 2px 8px; border-radius: var(--radius-chip); border: 1px solid var(--rule); background: var(--paper); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .dir { color: var(--muted); }
 .chip.shared { background: var(--overlap); border-color: var(--overlap); color: var(--overlap-ink); }
+.chip.shared .dir { color: inherit; opacity: 0.75; }
+.chip.planned { border-style: dashed; border-color: var(--overlap); }
 .more { font-size: 13px; color: var(--muted); align-self: center; }
-.none { color: var(--muted); padding: 16px 18px; }
+.none { color: var(--muted); background: var(--surface); border: 1px dashed var(--rule); border-radius: var(--radius-panel); padding: 18px; }
 
-.log li { padding: 2px 0 2px 14px; border-left: 3px solid var(--rule); margin-bottom: 14px; }
-.log li.note { border-left-color: var(--ink); }
-.log li.edit { border-left-color: var(--agent); }
-.log li.commit { border-left-color: var(--working); }
-.log .line1 { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 8px; }
-.log .line1 .kind { color: var(--ink); font-weight: 600; }
-.log .text { overflow-wrap: anywhere; }
+.log li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 2px 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.log li:first-child { border-top: 0; padding-top: 0; }
+.log .when { color: var(--muted); font-size: 13px; padding-top: 2px; }
+.log .what { overflow-wrap: anywhere; }
+.log .what strong { font-weight: 700; }
+.log .with { color: var(--muted); font-size: 14px; }
+.log .quote { margin-top: 4px; color: var(--muted); }
+.log .files { margin-top: 6px; }
 .log .times { color: var(--muted); font-size: 13px; margin-left: 6px; }
+.log .empty { display: block; color: var(--muted); border: 0; }
 
-.how { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--rule); color: var(--muted); max-width: 68ch; }
-.how p + p { margin-top: 6px; }
+.how { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--rule); color: var(--muted); max-width: 68ch; }
+.how summary { cursor: pointer; font-weight: 700; color: var(--ink); font-size: 15px; }
+.how p { margin-top: 8px; }
 
 @media (max-width: 760px) {
   body { padding: 18px 16px 48px; }
   .columns { grid-template-columns: 1fr; }
   .meet.two { grid-template-columns: 1fr; justify-items: stretch; }
-  .meet.two .file { justify-self: center; }
+  .meet.two .shared-file { justify-self: center; }
   .meet.two::before { left: 50%; right: auto; top: 10%; bottom: 10%; border-top: 0; border-left: 2px solid var(--overlap); }
-  .updated { margin-left: 0; width: 100%; }
+  .meet.two.coming::before { border-left-style: dashed; }
+  .live { margin-left: 0; width: 100%; }
 }
 `;
 
@@ -174,9 +208,10 @@ export const PAGE_SCRIPT = `"use strict";
   var POLL_MS = 3000;
   var MAX_BACKOFF_MS = 30000;
   var REQUEST_TIMEOUT_MS = 10000;
-  var FILES_SHOWN = 8;
-  var SHARED_FILES_SHOWN = 5;
-  var KIND_WORDS = { wip: "Shared changes", note: "Plan", edit: "Agent edit", commit: "Commit" };
+  var FILES_SHOWN = 6;
+  var LOG_FILES_SHOWN = 3;
+  var SHARED_FILES_SHOWN = 4;
+  var DIRS_KEPT = 2;
 
   // A view link carries the room and a read-only key after the #, which the browser never sends to the server.
   var linkParams = new URLSearchParams(location.hash.slice(1));
@@ -188,15 +223,19 @@ export const PAGE_SCRIPT = `"use strict";
   var failures = 0;
   var lastData = null;
   var lastVerdict = "";
-  var hadSharedFiles = false;
+  var hadCollisions = false;
+  var opened = {};
 
   function el(tag, className, children) {
     var node = document.createElement(tag);
     if (className) node.className = className;
-    [].concat(children === undefined ? [] : children).forEach(function (child) {
-      if (child === null || child === undefined || child === false || child === "") return;
-      node.append(child);
-    });
+    (function add(items) {
+      [].concat(items === undefined ? [] : items).forEach(function (child) {
+        if (child === null || child === undefined || child === false || child === "") return;
+        if (Array.isArray(child)) add(child);
+        else node.append(child);
+      });
+    })(children);
     return node;
   }
 
@@ -214,8 +253,84 @@ export const PAGE_SCRIPT = `"use strict";
     return plural(Math.round(hours / 24), "day") + " ago";
   }
 
+  function shortAgo(iso, now) {
+    var minutes = Math.round(Math.max(0, now - Date.parse(iso)) / 60000);
+    if (minutes < 1) return "now";
+    if (minutes < 60) return minutes + " min";
+    var hours = Math.round(minutes / 60);
+    return hours < 48 ? hours + " h" : Math.round(hours / 24) + " d";
+  }
+
   function personName(data, member) {
     return member === data.me ? "You" : member;
+  }
+
+  function initial(name) {
+    var letter = (name || "?").trim().charAt(0);
+    return letter ? letter.toUpperCase() : "?";
+  }
+
+  function avatar(name, small) {
+    var node = el("span", "avatar" + (small ? " small" : ""), initial(name));
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  }
+
+  // "You are", "Ada and Bo are", "Ada is".
+  function verb(subject, one, many) {
+    return subject === "You" || subject.indexOf(" and ") !== -1 ? many : one;
+  }
+
+  function baseName(path) {
+    return path.split("/").pop();
+  }
+
+  function joinNames(names) {
+    if (names.length <= 1) return names.join("");
+    return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  }
+
+  // The last folders and the file name: enough to recognise a file, short enough for one line.
+  function fileChip(path, className) {
+    var parts = path.split("/");
+    var base = parts.pop();
+    var dirs = parts.slice(-DIRS_KEPT);
+    var prefix = dirs.length ? (parts.length > DIRS_KEPT ? "…/" : "") + dirs.join("/") + "/" : "";
+    var chip = el("span", "chip" + (className ? " " + className : ""), [prefix ? el("span", "dir", prefix) : null, base]);
+    chip.setAttribute("title", path);
+    return chip;
+  }
+
+  function fileList(paths, limit, classFor) {
+    var shown = paths.slice(0, limit).map(function (path) { return fileChip(path, classFor ? classFor(path) : ""); });
+    if (paths.length > limit) shown.push(el("span", "more", "and " + (paths.length - limit) + " more"));
+    return el("div", "files", shown);
+  }
+
+  // Long text shows a few lines and a button that opens the rest; what is open stays open across refreshes.
+  function clamped(id, text, className) {
+    var body = el("p", "clamp " + (className || "") + (opened[id] ? " open" : ""), text);
+    var wrap = el("div", "", body);
+    requestAnimationFrame(function () {
+      if (!opened[id] && body.scrollHeight <= body.clientHeight + 1) return;
+      var button = el("button", "toggle", opened[id] ? "Show less" : "Show more");
+      button.type = "button";
+      button.setAttribute("aria-expanded", opened[id] ? "true" : "false");
+      button.addEventListener("click", function () {
+        opened[id] = !opened[id];
+        body.classList.toggle("open", opened[id]);
+        button.textContent = opened[id] ? "Show less" : "Show more";
+        button.setAttribute("aria-expanded", opened[id] ? "true" : "false");
+      });
+      wrap.append(button);
+    });
+    return wrap;
+  }
+
+  function sharedChip(path) {
+    var chip = fileChip(path);
+    chip.className = "shared-file";
+    return chip;
   }
 
   function renderTop(data) {
@@ -226,129 +341,228 @@ export const PAGE_SCRIPT = `"use strict";
     where.replaceChildren(el("strong", "", data.room.name), ", " + scope);
   }
 
-  function touchCard(data, session) {
+  function sessionName(data, session) {
+    return personName(data, session.member) + (session.place ? " in " + session.place : "");
+  }
+
+  function touchCard(data, session, role) {
     return el("div", "touch", [
-      el("p", "name", session.label),
-      el("p", "who", [personName(data, session.member), session.agent ? el("span", "agent", ", with " + session.agent) : ", no agent"]),
-      el("p", "plan", session.plan || session.doing)
+      el("div", "head", [avatar(session.member), el("div", "", [
+        el("p", "name", sessionName(data, session)),
+        el("p", "role", [role, session.agent ? el("span", "agent", ", with " + session.agent) : null])
+      ])]),
+      el("div", "text", clamped("touch:" + session.key, session.plan || session.doing))
     ]);
+  }
+
+  function verdictMessage(data, byKey) {
+    var collisions = data.sharedFiles;
+    var coming = data.plannedFiles || [];
+    var names = function (keys) {
+      return joinNames(keys.map(function (key) { return byKey[key] ? sessionName(data, byKey[key]) : "someone"; }));
+    };
+
+    if (data.sessions.length === 0) {
+      return {
+        heading: ["Nobody is working right now."],
+        detail: hosted
+          ? "This page fills in as soon as someone starts, and it refreshes on its own."
+          : "Start a coding agent in a project folder, or make a commit, and it shows up here."
+      };
+    }
+
+    if (collisions.length > 0) {
+      var first = collisions[0];
+      var allMine = collisions.every(function (file) {
+        return file.sessionKeys.every(function (key) { return byKey[key] && byKey[key].isMine; });
+      });
+      return {
+        collision: true,
+        heading: collisions.length === 1
+          ? [{ mark: baseName(first.path), title: first.path, file: true }, " is being changed by " + names(first.sessionKeys) + "."]
+          : [{ mark: plural(collisions.length, "file") }, " are being changed in more than one place."],
+        detail: allMine
+          ? "These are all your own folders. Let one finish before the other continues, or they will clash when you merge."
+          : "Agree on who goes first before everyone continues. What each one is doing is below."
+      };
+    }
+
+    if (coming.length > 0) {
+      var next = coming[0];
+      var heading = coming.length > 1
+        ? [{ mark: plural(coming.length, "file"), coming: true }, " are about to be changed in two places."]
+        : next.changingBy.length > 0
+          ? [names(next.plannedBy) + " " + verb(names(next.plannedBy), "wants", "want") + " to change ", { mark: baseName(next.path), title: next.path, file: true, coming: true }, ", which " + names(next.changingBy) + " " + verb(names(next.changingBy), "is", "are") + " changing now."]
+          : [names(next.plannedBy) + " both plan to change ", { mark: baseName(next.path), title: next.path, file: true, coming: true }, "."];
+      return {
+        coming: true,
+        heading: heading,
+        detail: "Caught before both edited it, so nothing clashes yet. Agree on who goes first."
+      };
+    }
+
+    var fileCount = data.sessions.reduce(function (total, session) { return total + session.files.length; }, 0);
+    var activePeople = [];
+    data.sessions.forEach(function (session) {
+      if (session.active && activePeople.indexOf(session.member) === -1) activePeople.push(session.member);
+    });
+    var inProgress = fileCount > 0 ? plural(fileCount, "file") + " in progress" : "No files in progress";
+    if (activePeople.length === 0) {
+      return { heading: ["Nobody is working right now."], detail: inProgress + ". This page refreshes on its own." };
+    }
+    if (activePeople.length === 1) {
+      var only = personName(data, activePeople[0]);
+      return {
+        heading: [only === "You" ? "Only you are working right now." : "Only " + only + " is working right now."],
+        detail: inProgress + "."
+      };
+    }
+    return {
+      heading: ["Everyone is on different files."],
+      detail: plural(activePeople.length, "person").replace("persons", "people") + " working, " + inProgress.charAt(0).toLowerCase() + inProgress.slice(1) + ", none of them shared."
+    };
   }
 
   function renderVerdict(data) {
     var byKey = {};
     data.sessions.forEach(function (session) { byKey[session.key] = session; });
-    var signature = JSON.stringify([data.sessions.length, data.sharedFiles, data.sharedFiles.map(function (file) {
-      return file.sessionKeys.map(function (key) { return byKey[key] && [byKey[key].doing, byKey[key].agent]; });
-    })]);
+    var signature = JSON.stringify([data.sessions.map(function (session) {
+      return [session.key, session.doing, session.plan, session.agent, session.files.length, session.active];
+    }), data.sharedFiles, data.plannedFiles]);
     if (signature === lastVerdict) return;
     lastVerdict = signature;
 
-    var verdict = document.getElementById("verdict");
-    var hasShared = data.sharedFiles.length > 0;
-    var arriving = hasShared && !hadSharedFiles;
-    hadSharedFiles = hasShared;
+    var message = verdictMessage(data, byKey);
+    var arriving = !!message.collision && !hadCollisions;
+    hadCollisions = !!message.collision;
 
-    if (data.sessions.length === 0) {
-      verdict.replaceChildren(
-        el("h1", "", "Nobody has shared any work yet."),
-        el("p", "", ["Make a commit in a project folder, or run ", el("span", "mono", "teamroom report"), ", and it shows up here."])
-      );
-      return;
-    }
-
-    if (!hasShared) {
-      verdict.replaceChildren(
-        el("h1", "", "Everyone is working in their own files."),
-        el("p", "", "No file is being changed in two places right now.")
-      );
-      return;
-    }
-
-    var first = data.sharedFiles[0];
-    var heading = data.sharedFiles.length === 1
-      ? el("h1", "", [el("mark", arriving ? "arrive" : "", el("span", "mono", first.path)), " is being changed in " + first.sessionKeys.length + " places."])
-      : el("h1", "", [el("mark", arriving ? "arrive" : "", plural(data.sharedFiles.length, "file")), " are being changed in more than one place."]);
-
-    var allMine = data.sharedFiles.every(function (file) {
-      return file.sessionKeys.every(function (key) { return byKey[key] && byKey[key].isMine; });
-    });
-    var advice = allMine
-      ? "These are all your own folders. Let one finish before the other continues, or they will clash when you merge."
-      : "Agree on who goes first before " + (data.sharedFiles.length === 1 && first.sessionKeys.length === 2 ? "both continue" : "everyone continues") + ". What each one is doing is below.";
-
-    var meets = el("div", "meets", data.sharedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
-      var touching = file.sessionKeys.map(function (key) { return byKey[key]; }).filter(Boolean);
-      var chip = el("p", "file", file.path);
-      if (touching.length === 2) {
-        return el("div", "meet two", [touchCard(data, touching[0]), chip, touchCard(data, touching[1])]);
-      }
-      return el("div", "meet many", [chip].concat(touching.map(function (session) { return touchCard(data, session); })));
+    var heading = el("h1", "", message.heading.map(function (part) {
+      if (typeof part === "string") return part;
+      var label = part.file ? el("span", "file", part.mark) : part.mark;
+      var marked = el("mark", (part.coming ? "coming" : "") + (arriving ? " arrive" : ""), label);
+      if (part.title) marked.setAttribute("title", part.title);
+      return marked;
     }));
+    var parts = [heading, el("p", "", message.detail)];
 
-    verdict.replaceChildren(heading, el("p", "", advice), meets);
+    if (message.collision) {
+      parts.push(el("div", "meets", data.sharedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
+        var touching = file.sessionKeys.map(function (key) { return byKey[key]; }).filter(Boolean);
+        var chip = sharedChip(file.path);
+        var cards = touching.map(function (session) { return touchCard(data, session, "Changing it"); });
+        return touching.length === 2
+          ? el("div", "meet two", [cards[0], chip, cards[1]])
+          : el("div", "meet many", [chip].concat(cards));
+      })));
+    } else if (message.coming) {
+      parts.push(el("div", "meets", data.plannedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
+        var cards = file.changingBy.map(function (key) { return byKey[key] && touchCard(data, byKey[key], "Changing it"); })
+          .concat(file.plannedBy.map(function (key) { return byKey[key] && touchCard(data, byKey[key], "Wants to change it"); }))
+          .filter(Boolean);
+        var chip = sharedChip(file.path);
+        return cards.length === 2
+          ? el("div", "meet two coming", [cards[0], chip, cards[1]])
+          : el("div", "meet many coming", [chip].concat(cards));
+      })));
+    }
+    document.getElementById("verdict").replaceChildren.apply(document.getElementById("verdict"), parts);
   }
 
   function renderSessions(data, now) {
     var list = document.getElementById("sessions");
     if (data.sessions.length === 0) {
-      list.replaceChildren(el("li", "none", "No one has worked here in the last 3 days."));
+      list.replaceChildren(el("li", "none", hosted
+        ? "No one has worked here in the last 3 days. People show up as soon as they start."
+        : "No one has worked here in the last 3 days."));
       return;
     }
+    var waiting = {};
+    (data.plannedFiles || []).forEach(function (file) {
+      if (file.changingBy.length > 0) file.plannedBy.forEach(function (key) { waiting[key] = true; });
+    });
+    var planned = {};
+    (data.plannedFiles || []).forEach(function (file) { planned[file.path] = true; });
+
     list.replaceChildren.apply(list, data.sessions.map(function (session) {
-      var state = el("span", "state" + (session.active ? " on" : ""));
-      state.setAttribute("title", session.active ? "Working now" : "Quiet");
-      state.setAttribute("aria-label", session.active ? "Working now" : "Quiet");
-      state.setAttribute("role", "img");
+      var status = waiting[session.key]
+        ? el("span", "status wait", "Waiting on a file")
+        : el("span", "status" + (session.active ? " on" : ""), session.active ? "Working now" : "Quiet, " + ago(session.lastSeen, now));
+      var filePaths = session.files.map(function (file) { return file.path; });
+      var shared = {};
+      session.files.forEach(function (file) { if (file.shared) shared[file.path] = true; });
+      var wanted = session.plannedFiles.filter(function (path) { return filePaths.indexOf(path) === -1; });
 
-      var shown = session.files.slice(0, FILES_SHOWN);
-      var hidden = session.files.length - shown.length;
-      var files = shown.map(function (file) {
-        var chip = el("span", "chip" + (file.shared ? " shared" : ""), file.path);
-        if (file.shared) chip.setAttribute("title", "Also being changed somewhere else");
-        return chip;
-      });
-      if (hidden > 0) files.push(el("span", "more", "and " + hidden + " more"));
-
-      return el("li", "session", [
-        state,
-        el("p", "title", [session.label, session.isHere ? el("span", "here", "this folder") : null]),
-        el("p", "age", ago(session.lastSeen, now)),
-        el("p", "meta", [
-          el("span", "", personName(data, session.member)),
-          session.branch ? el("span", "", ["on ", el("span", "mono", session.branch)]) : null,
-          session.agent ? el("span", "agent", session.agent) : el("span", "", "No agent")
+      return el("li", "person" + (waiting[session.key] ? " waiting" : ""), [
+        avatar(session.member),
+        el("p", "head", [
+          el("span", "name", personName(data, session.member)),
+          session.place ? el("span", "place", "in " + session.place + (session.isHere ? ", this folder" : "")) : null,
+          status
         ]),
-        el("p", "doing", session.plan || session.doing),
-        files.length > 0 ? el("div", "files", files) : null
+        el("p", "meta", [
+          session.agent ? el("span", "agent", session.agent) : "No agent",
+          session.branch ? [" on ", el("span", "branch", session.branch)] : null
+        ]),
+        el("div", "body", [
+          clamped("person:" + session.key, session.plan || session.doing),
+          filePaths.length > 0 ? fileList(filePaths, FILES_SHOWN, function (path) {
+            return shared[path] ? "shared" : planned[path] ? "planned" : "";
+          }) : null,
+          wanted.length > 0 && waiting[session.key] ? fileList(wanted, FILES_SHOWN, function () { return "planned"; }) : null
+        ])
       ]);
     }));
+  }
+
+  function logLine(data, entry, now) {
+    var who = el("strong", "", personName(data, entry.member) + (entry.place ? " in " + entry.place : ""));
+    var with_ = entry.agent ? el("span", "with", " with " + entry.agent) : null;
+    var times = entry.count > 1 ? el("span", "times", entry.count + " times") : null;
+    var what;
+    if (entry.kind === "note") {
+      what = [el("p", "", [who, " shared a plan", with_, times]), el("div", "quote", clamped("log:" + entry.id, entry.text, "two"))];
+    } else if (entry.kind === "edit" && entry.files.length > 0) {
+      what = [el("p", "", [who, " edited", with_, times]), fileList(entry.files, LOG_FILES_SHOWN)];
+    } else if (entry.kind === "wip") {
+      var subject = personName(data, entry.member);
+      what = [el("p", "", [who, " " + verb(subject, "is", "are") + " working on " + plural(entry.files.length, "file"), times]), fileList(entry.files, LOG_FILES_SHOWN)];
+    } else if (entry.kind === "commit") {
+      what = [el("p", "", [who, " committed", times]), el("div", "quote", clamped("log:" + entry.id, entry.text, "two"))];
+    } else {
+      what = [el("p", "", [who, ": " + entry.text, times])];
+    }
+    var when = el("time", "when", shortAgo(entry.at, now));
+    when.setAttribute("datetime", entry.at);
+    when.setAttribute("title", ago(entry.at, now));
+    return el("li", entry.kind, [when, el("div", "what", what)]);
   }
 
   function renderLog(data, now) {
     var log = document.getElementById("log");
     if (data.recent.length === 0) {
-      log.replaceChildren(el("li", "", "Nothing yet."));
+      log.replaceChildren(el("li", "empty", "Nothing yet."));
       return;
     }
-    log.replaceChildren.apply(log, data.recent.map(function (entry) {
-      var who = personName(data, entry.member) + (entry.sessionLabel ? " in " + entry.sessionLabel : "");
-      return el("li", entry.kind, [
-        el("p", "line1", [
-          el("span", "kind", KIND_WORDS[entry.kind] || entry.kind),
-          el("span", "", who + (entry.agent ? ", " + entry.agent : "")),
-          el("span", "", ago(entry.at, now))
-        ]),
-        el("p", "text", [entry.text, entry.count > 1 ? el("span", "times", entry.count + " times") : null])
-      ]);
-    }));
+    log.replaceChildren.apply(log, data.recent.map(function (entry) { return logLine(data, entry, now); }));
   }
+
+  // Rebuilding a list only when what it shows changed keeps clicks, focus and text selection intact between refreshes.
+  var lastLists = "";
+  var MINUTE_MS = 60000;
 
   function render(data) {
     var now = Date.now();
     renderTop(data);
     renderVerdict(data);
+    var lists = JSON.stringify([data.me, data.sessions, data.plannedFiles, data.recent, Math.floor(now / MINUTE_MS)]);
+    if (lists === lastLists) return;
+    lastLists = lists;
     renderSessions(data, now);
     renderLog(data, now);
+  }
+
+  function setLive(ok) {
+    document.getElementById("live").classList.toggle("ok", ok);
   }
 
   function showProblem(message, retryMs) {
@@ -356,10 +570,13 @@ export const PAGE_SCRIPT = `"use strict";
     var shownSince = lastData ? " Showing what was there " + ago(lastData.updatedAt, Date.now()) + "." : "";
     problem.textContent = "Can't reach the room: " + message + shownSince + " Trying again in " + Math.round(retryMs / 1000) + " s.";
     problem.hidden = false;
+    setLive(false);
   }
 
   function showUpdated() {
-    document.getElementById("updated").textContent = lastData ? "Updated " + ago(lastData.updatedAt, Date.now()) : "";
+    document.getElementById("updated").textContent = lastData
+      ? (failures === 0 ? "Live, updated " + ago(lastData.updatedAt, Date.now()) : "Updated " + ago(lastData.updatedAt, Date.now()))
+      : "Connecting";
   }
 
   function request(signal) {
@@ -377,6 +594,7 @@ export const PAGE_SCRIPT = `"use strict";
     problem.hidden = false;
     document.getElementById("where").textContent = "";
     document.querySelector("main").hidden = true;
+    setLive(false);
   }
 
   function poll() {
@@ -398,6 +616,7 @@ export const PAGE_SCRIPT = `"use strict";
         failures = 0;
         lastData = data;
         document.getElementById("problem").hidden = true;
+        setLive(true);
         render(data);
       })
       .catch(function (error) {
