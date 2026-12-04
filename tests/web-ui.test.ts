@@ -108,8 +108,8 @@ describe("buildWebDashboard", () => {
   it("should label history lines with the folder and fold repeats", () => {
     const repeated = buildWebDashboard({
       room: room([
-        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(9) }),
-        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(8) }),
+        entry({ text: "Changing 3 files on main.", files: ["a.ts", "b.ts", "c.ts"], createdAt: minutesAgo(9) }),
+        entry({ text: "Changing 3 files on main.", files: ["a.ts", "b.ts", "c.ts"], createdAt: minutesAgo(8) }),
       ]),
       me: "alice",
       mode: "shared",
@@ -120,6 +120,111 @@ describe("buildWebDashboard", () => {
       ["app-auth", "Changing 3 files on main.", 2],
     ]);
     expect(repeated.room).toEqual({ name: "app", mode: "shared", people: 2 });
+  });
+});
+
+describe("buildWebDashboard for people who read it from a link", () => {
+  const planned = buildWebDashboard({
+    room: room([
+      entry({ session: "newspulse-03986f", files: ["src/credits.ts"], createdAt: minutesAgo(3) }),
+      entry({
+        member: "bob",
+        session: "newspulse-07837f",
+        kind: "note",
+        source: "agent",
+        agent: "claude-code",
+        text: "Holding off on credits until alice is done",
+        files: ["src/credits.ts"],
+        createdAt: minutesAgo(2),
+      }),
+    ]),
+    me: "",
+    mode: "shared",
+    here: "x",
+    now: NOW,
+  });
+
+  it("should name people, not folders, when each person works in one folder", () => {
+    expect(planned.sessions.map((session) => [session.member, session.place])).toEqual([
+      ["bob", undefined],
+      ["alice", undefined],
+    ]);
+    const twoFolders = buildWebDashboard({
+      room: room([
+        entry({ session: "web-aaaaaa", files: ["a.ts"] }),
+        entry({ session: "api-bbbbbb", files: ["b.ts"] }),
+      ]),
+      me: "alice",
+      mode: "local",
+      here: "x",
+      now: NOW,
+    });
+    expect(twoFolders.sessions.map((session) => session.place).sort()).toEqual(["api", "web"]);
+  });
+
+  it("should see a collision coming when someone plans a file another person is changing", () => {
+    expect(planned.sharedFiles).toEqual([]);
+    expect(planned.plannedFiles).toEqual([
+      { path: "src/credits.ts", plannedBy: ["bob/newspulse-07837f"], changingBy: ["alice/newspulse-03986f"] },
+    ]);
+  });
+
+  it("should let a plan lapse once its work was done", () => {
+    const done = buildWebDashboard({
+      room: room([
+        entry({ session: "a-aaaaaa", files: ["src/credits.ts"], createdAt: minutesAgo(9) }),
+        entry({
+          member: "bob",
+          session: "b-bbbbbb",
+          kind: "note",
+          text: "Fix credits",
+          files: ["src/credits.ts"],
+          createdAt: minutesAgo(8),
+        }),
+        entry({ member: "bob", session: "b-bbbbbb", files: ["src/credits.ts"], createdAt: minutesAgo(7) }),
+        entry({
+          member: "bob",
+          session: "b-bbbbbb",
+          files: [],
+          text: "No pending changes on main.",
+          createdAt: minutesAgo(6),
+        }),
+      ]),
+      me: "",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(done.plannedFiles).toEqual([]);
+  });
+
+  it("should keep the history to what someone did: no empty snapshots, no plan already on a card", () => {
+    const busy = buildWebDashboard({
+      room: room([
+        entry({ files: [], text: "No pending changes on main.", createdAt: minutesAgo(9) }),
+        entry({ kind: "note", text: "Old plan", files: [], createdAt: minutesAgo(8) }),
+        entry({
+          kind: "edit",
+          source: "agent",
+          agent: "claude-code",
+          text: "Claude Code edited src/a.ts",
+          files: ["src/a.ts"],
+          createdAt: minutesAgo(7),
+        }),
+        entry({ kind: "note", text: "Current plan", files: ["src/a.ts"], createdAt: minutesAgo(6) }),
+        entry({ files: ["src/a.ts"], text: "Changing 1 file on main.", createdAt: minutesAgo(5) }),
+      ]),
+      me: "alice",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(busy.sessions[0]?.plan).toBe("Current plan");
+    expect(busy.recent.map((line) => [line.kind, line.files])).toEqual([
+      ["wip", ["src/a.ts"]],
+      ["edit", ["src/a.ts"]],
+      ["note", []],
+    ]);
   });
 });
 

@@ -43,6 +43,8 @@ export interface SessionSummary {
   files: string[];
   /** What the session last said or did, in one line. */
   doing: string;
+  /** The activity entry `doing` comes from. */
+  doingId: string;
   lastSeen: string;
 }
 
@@ -142,6 +144,7 @@ export function buildDashboard(
         (file) => !isIgnored(file)
       ),
       doing: describing.text,
+      doingId: describing.id,
       lastSeen: latest.createdAt,
     });
   }
