@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installAgentsMd } from "../src/client/agents-md.js";
 import { Git } from "../src/client/git.js";
+import { hookBlock, installHooks } from "../src/client/hooks.js";
 import { CODEX_SNIPPET, installMcpConfigs } from "../src/client/mcp-config.js";
 import { isSetupOnlyChange } from "../src/client/setup-files.js";
 
@@ -62,6 +63,24 @@ describe("isSetupOnlyChange", () => {
     expect(isSetupOnlyChange(".mcp.json", undefined, "{ not json")).toBe(false);
     expect(isSetupOnlyChange("README.md", "a", "a")).toBe(false);
   });
+
+  it("should treat teamroom's block in a hook inside the repo's hooks folder as setup", () => {
+    const layout = { hooksDir: ".githooks" };
+    const ownHook = `#!/bin/sh\n${hookBlock()}\n`;
+    const repoHook = "#!/bin/sh\nnpm run lint-staged\n";
+    expect(isSetupOnlyChange(".githooks/post-commit", undefined, ownHook, layout)).toBe(true);
+    expect(isSetupOnlyChange(".githooks/post-merge", repoHook, `${repoHook}\n${hookBlock()}\n`, layout)).toBe(true);
+  });
+
+  it("should count a real hook edit, a hook-named file elsewhere and an unknown hooks folder as work", () => {
+    const layout = { hooksDir: ".githooks" };
+    const before = "#!/bin/sh\nnpm run lint-staged\n";
+    const after = `#!/bin/sh\nnpm test\n\n${hookBlock()}\n`;
+    expect(isSetupOnlyChange(".githooks/post-commit", before, after, layout)).toBe(false);
+    expect(isSetupOnlyChange(".githooks/pre-commit", undefined, `#!/bin/sh\n${hookBlock()}\n`, layout)).toBe(false);
+    expect(isSetupOnlyChange("scripts/post-commit", undefined, `#!/bin/sh\n${hookBlock()}\n`, layout)).toBe(false);
+    expect(isSetupOnlyChange(".githooks/post-commit", undefined, `#!/bin/sh\n${hookBlock()}\n`)).toBe(false);
+  });
 });
 
 describe("working state after `teamroom init` in a worktree, before its files are committed", () => {
@@ -93,5 +112,42 @@ describe("working state after `teamroom init` in a worktree, before its files ar
     await fs.writeFile(agentsMd, (await fs.readFile(agentsMd, "utf8")).replace("en, el, fr", "en, el"));
     await fs.writeFile(path.join(repo, "credits.ts"), "export const credits = 2;\n");
     expect((await new Git(repo).workingState()).files).toEqual(["AGENTS.md", "credits.ts"]);
+  });
+});
+
+describe("working state when core.hooksPath puts git's hooks inside the repo", () => {
+  let repo: string;
+  const hooksDir = (): string => path.join(repo, ".githooks");
+
+  beforeEach(async () => {
+    repo = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "teamroom-hookspath-")));
+    await git(repo, "init", "--quiet", "-b", "main");
+    await fs.mkdir(hooksDir());
+    await fs.writeFile(path.join(hooksDir(), "post-merge"), "#!/bin/sh\nnpm install\n");
+    await fs.writeFile(path.join(repo, "app.ts"), "export const app = 1;\n");
+    await git(repo, "add", ".");
+    await git(repo, "commit", "--quiet", "-m", "initial");
+    await git(repo, "config", "core.hooksPath", ".githooks");
+    await installHooks(hooksDir());
+  });
+
+  afterEach(async () => {
+    await fs.rm(repo, { recursive: true, force: true });
+  });
+
+  it("should not list the hooks teamroom installed there as work", async () => {
+    expect((await new Git(repo).workingState()).files).toEqual([]);
+  });
+
+  it("should not list them from a subfolder either", async () => {
+    await fs.mkdir(path.join(repo, "src"));
+    expect((await new Git(path.join(repo, "src")).workingState()).files).toEqual([]);
+  });
+
+  it("should still list a real edit to one of the repo's hooks, and other work", async () => {
+    const postMerge = path.join(hooksDir(), "post-merge");
+    await fs.writeFile(postMerge, (await fs.readFile(postMerge, "utf8")).replace("npm install", "npm ci"));
+    await fs.writeFile(path.join(repo, "app.ts"), "export const app = 2;\n");
+    expect((await new Git(repo).workingState()).files).toEqual([".githooks/post-merge", "app.ts"]);
   });
 });
