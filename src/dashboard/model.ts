@@ -126,6 +126,9 @@ export function buildDashboard(
     }
     const agents = [...agentLastSeen.entries()].sort((first, second) => second[1] - first[1]).map(([agent]) => agent);
 
+    const workedAt = lastWorkedAt(ordered) ?? latest.createdAt;
+    const workAge = nowMs - Date.parse(workedAt);
+
     const edits = latestEditPerFile(ordered);
     const editedSinceSnapshot = edits.filter((edit) => edit.at >= snapshotAt).map((edit) => edit.file);
 
@@ -134,7 +137,7 @@ export function buildDashboard(
       member: latest.member,
       session: latest.session,
       label: latest.session ?? NO_SESSION_LABEL,
-      state: age <= ACTIVE_WINDOW_MS ? "active" : "idle",
+      state: workAge <= ACTIVE_WINDOW_MS ? "active" : "idle",
       hasAgent: agents.length > 0,
       agents,
       activeAgents: runningAgents(ordered, nowMs),
@@ -145,7 +148,7 @@ export function buildDashboard(
       ),
       doing: describing.text,
       doingId: describing.id,
-      lastSeen: latest.createdAt,
+      lastSeen: workedAt,
     });
   }
 
@@ -260,6 +263,27 @@ function runningAgents(ordered: Activity[], nowMs: number): string[] {
     .filter((candidate) => candidate.instance || !withInstance.has(candidate.agent))
     .sort((first, second) => second.until - first.until)
     .map((candidate) => candidate.agent);
+}
+
+/**
+ * When the session last did something. A git hook snapshot that only drops
+ * files, such as after a pull request is merged and pulled, is not work, so
+ * it neither marks a session as working nor resets how long it has been quiet.
+ */
+function lastWorkedAt(ordered: Activity[]): string | undefined {
+  let previousFiles: string[] | undefined;
+  let workedAt: string | undefined;
+  for (const entry of ordered) {
+    const onlyDropsFiles =
+      entry.kind === "wip" &&
+      entry.source === "hook" &&
+      previousFiles !== undefined &&
+      entry.files.length < previousFiles.length &&
+      entry.files.every((file) => previousFiles?.includes(file));
+    if (!onlyDropsFiles) workedAt = entry.createdAt;
+    if (entry.kind === "wip") previousFiles = entry.files;
+  }
+  return workedAt;
 }
 
 function latestEditPerFile(ordered: Activity[]): AgentEdit[] {

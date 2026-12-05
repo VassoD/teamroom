@@ -9,7 +9,14 @@ import { handleAgentHook } from "../src/client/agent-hooks.js";
 import { LOCAL_ROOM_ID, localStoreDir } from "../src/client/backend.js";
 import { CLAUDE_AGENT_ID, claudeHooks } from "../src/client/claude-hook.js";
 import { Git } from "../src/client/git.js";
-import { checkOverlap, openWorkspace, postNote, reportWork, type Workspace } from "../src/client/workspace.js";
+import {
+  checkOverlap,
+  openWorkspace,
+  postNote,
+  refreshOtherWorktrees,
+  reportWork,
+  type Workspace,
+} from "../src/client/workspace.js";
 import { OVERLAP_RULE } from "../src/core/overlap-rule.js";
 import { buildDashboard } from "../src/dashboard/model.js";
 import { AutoReporter } from "../src/mcp/auto-report.js";
@@ -268,5 +275,105 @@ describe("working state", () => {
     await git(repo, "checkout", "--quiet", "feature");
 
     expect((await new Git(repo).workingState()).files).toEqual([]);
+  });
+
+  describe("after a squash merge that main changed again", () => {
+    let repo: string;
+
+    beforeAll(async () => {
+      repo = path.join(tempDir, "squash-then-main");
+      await fs.mkdir(repo);
+      await git(repo, "init", "--quiet", "-b", "main");
+      await fs.writeFile(path.join(repo, "auth.ts"), "export const auth = 1;\n");
+      await fs.writeFile(path.join(repo, "old.ts"), "export const old = 1;\n");
+      await git(repo, "add", ".");
+      await git(repo, "commit", "--quiet", "-m", "initial");
+      await git(repo, "checkout", "--quiet", "-b", "feature");
+      await fs.writeFile(path.join(repo, "auth.ts"), "export const auth = 2;\n");
+      await git(repo, "rm", "--quiet", "old.ts");
+      await git(repo, "commit", "--quiet", "-am", "change auth, drop old");
+      await git(repo, "checkout", "--quiet", "main");
+      await git(repo, "merge", "--quiet", "--squash", "feature");
+      await git(repo, "commit", "--quiet", "-m", "squash feature");
+      await fs.writeFile(path.join(repo, "auth.ts"), "export const auth = 3;\n");
+      await fs.writeFile(path.join(repo, "old.ts"), "export const old = 2;\n");
+      await git(repo, "add", ".");
+      await git(repo, "commit", "--quiet", "-m", "next pull request changes auth and brings old back");
+      await git(repo, "checkout", "--quiet", "feature");
+    });
+
+    it("should not list the branch's files, even though they now differ from main", async () => {
+      expect((await new Git(repo).workingState()).files).toEqual([]);
+    });
+
+    it("should list a merged file again once it is edited, committed or not", async () => {
+      await fs.writeFile(path.join(repo, "auth.ts"), "export const auth = 4;\n");
+      expect((await new Git(repo).workingState()).files).toEqual(["auth.ts"]);
+
+      await git(repo, "commit", "--quiet", "-am", "more auth work after the merge");
+      expect((await new Git(repo).workingState()).files).toEqual(["auth.ts"]);
+    });
+  });
+});
+
+describe("refreshing other worktrees after a merge", () => {
+  let tempDir: string;
+  let mainRepo: string;
+  let main: Workspace;
+  let merged: Workspace;
+  let ongoing: Workspace;
+
+  const latestFiles = async (session: string): Promise<string[] | undefined> =>
+    (await main.backend.getRoom(1000)).room.activity
+      .filter((entry) => entry.kind === "wip" && entry.session === session)
+      .at(-1)?.files;
+
+  beforeAll(async () => {
+    tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "teamroom-refresh-")));
+    mainRepo = path.join(tempDir, "repo");
+    await fs.mkdir(mainRepo);
+    await git(mainRepo, "init", "--quiet", "-b", "main");
+    await fs.writeFile(path.join(mainRepo, "auth.ts"), "export const auth = 1;\n");
+    await git(mainRepo, "add", ".");
+    await git(mainRepo, "commit", "--quiet", "-m", "initial");
+    await git(mainRepo, "worktree", "add", "--quiet", "-b", "merged", path.join(tempDir, "merged"));
+    await git(mainRepo, "worktree", "add", "--quiet", "-b", "ongoing", path.join(tempDir, "ongoing"));
+    main = await openWorkspace(mainRepo, { env: ENV });
+    merged = await openWorkspace(path.join(tempDir, "merged"), { env: ENV });
+    ongoing = await openWorkspace(path.join(tempDir, "ongoing"), { env: ENV });
+
+    await fs.writeFile(path.join(tempDir, "merged", "auth.ts"), "export const auth = 2;\n");
+    await git(path.join(tempDir, "merged"), "commit", "--quiet", "-am", "change auth");
+    await reportWork(merged, { source: "hook" });
+    await fs.writeFile(path.join(tempDir, "ongoing", "billing.ts"), "export const billing = 1;\n");
+    await reportWork(ongoing, { source: "hook" });
+  });
+
+  afterAll(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("should leave other worktrees alone while nothing of theirs is merged", async () => {
+    expect(await refreshOtherWorktrees(main, ENV)).toEqual([]);
+    expect(await latestFiles(merged.session)).toEqual(["auth.ts"]);
+  });
+
+  it("should clear a worktree's files once its branch is merged in another checkout", async () => {
+    await git(mainRepo, "merge", "--quiet", "--squash", "merged");
+    await git(mainRepo, "commit", "--quiet", "-m", "squash merged");
+
+    expect(await refreshOtherWorktrees(main, ENV)).toEqual([merged.session]);
+    expect(await latestFiles(merged.session)).toEqual([]);
+    expect(await latestFiles(ongoing.session)).toEqual(["billing.ts"]);
+  });
+
+  it("should not post again when nothing changed since the last refresh", async () => {
+    expect(await refreshOtherWorktrees(main, ENV)).toEqual([]);
+  });
+
+  it("should not report new work for another worktree, only merged work", async () => {
+    await fs.writeFile(path.join(tempDir, "ongoing", "invoice.ts"), "export const invoice = 1;\n");
+    expect(await refreshOtherWorktrees(main, ENV)).toEqual([]);
+    expect(await latestFiles(ongoing.session)).toEqual(["billing.ts"]);
   });
 });
