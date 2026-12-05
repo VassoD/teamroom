@@ -36,6 +36,7 @@ import {
   formatOverlaps,
   openWorkspace,
   postNote,
+  refreshOtherWorktrees,
   reportWork,
   requireShared,
   type Workspace,
@@ -341,6 +342,7 @@ const commands: Record<string, Command> = {
     const workspace = await openWorkspace(process.cwd());
     if (source === "hook") await adoptHooks(workspace);
     const { activity, omittedFiles } = await reportWork(workspace, { source, note: values.note });
+    if (source === "hook") await refreshOtherWorktrees(workspace).catch(() => []);
     if (!values.quiet) {
       const omitted = omittedFiles > 0 ? `, ${omittedFiles} left out (over the limit)` : "";
       print(`Reported ${activity.files.length} file(s)${omitted} as session ${workspace.session}.`);

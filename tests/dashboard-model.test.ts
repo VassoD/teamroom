@@ -71,6 +71,33 @@ describe("buildDashboard", () => {
     expect(dashboard.members.find((member) => member.name === "bob")?.activeAgents).toBe(1);
   });
 
+  it("should not count a hook snapshot that only drops files as working", () => {
+    const dashboard = buildDashboard(
+      room([
+        entry({ files: ["auth.ts", "user.ts"], createdAt: minutesAgo(40) }),
+        entry({ files: [], text: "No pending changes.", createdAt: minutesAgo(1) }),
+      ]),
+      "bob",
+      NOW
+    );
+    const session = dashboard.members.find((member) => member.name === "alice")?.sessions[0];
+    expect(session?.state).toBe("idle");
+    expect(session?.lastSeen).toBe(minutesAgo(40));
+    expect(session?.files).toEqual([]);
+  });
+
+  it("should still count a hook snapshot that adds or keeps files as working", () => {
+    const dashboard = buildDashboard(
+      room([
+        entry({ files: ["auth.ts"], createdAt: minutesAgo(40) }),
+        entry({ files: ["auth.ts"], createdAt: minutesAgo(1) }),
+      ]),
+      "bob",
+      NOW
+    );
+    expect(dashboard.members.find((member) => member.name === "alice")?.sessions[0]?.state).toBe("active");
+  });
+
   it("should describe a session by its latest note when it is newer than the snapshot", () => {
     const dashboard = buildDashboard(
       room([

@@ -14,6 +14,9 @@ const SESSION_HASH_LENGTH = 6;
 const SESSION_PREFIX_MAX_LENGTH = 60;
 const DEFAULT_BRANCH_CANDIDATES = ["origin/main", "origin/master", "main", "master"];
 const WORKTREE_LINE_PREFIX = "worktree ";
+/** Stands for "the file does not exist": git writes a deleted file's blob as all zeros. */
+const DELETED_BLOB = "deleted";
+const ZERO_BLOB_PATTERN = /^0+$/;
 
 export interface GitResult {
   stdout: string;
@@ -126,10 +129,56 @@ export class Git {
     const changed = stillDifferent
       ? changedSinceMergeBase.filter((file) => stillDifferent.has(file))
       : changedSinceMergeBase;
-    const candidates = [...new Set([...changed, ...staged, ...untracked])].sort();
+    const merged =
+      mergeBase && baseRef && changed.length > 0 ? await this.landedOnBase(changed, mergeBase, baseRef) : new Set();
+    const unmerged = changed.filter((file) => !merged.has(file));
+    const candidates = [...new Set([...unmerged, ...staged, ...untracked])].sort();
     const setupOnly = await this.setupOnlyChanges(candidates, commit ? mergeBase || "HEAD" : undefined);
     const files = candidates.filter((file) => !setupOnly.has(file));
     return { branch, commit, baseRef: mergeBase ? baseRef : undefined, files };
+  }
+
+  /**
+   * Files whose committed version on this branch already reached the default
+   * branch after the merge-base, typically through a squash merge. Main may
+   * have changed them again since, so they differ from it, yet this branch
+   * brings nothing new to them. Files with uncommitted edits always count.
+   */
+  private async landedOnBase(files: string[], mergeBase: string, baseRef: string): Promise<Set<string>> {
+    const dirty = new Set(await this.lines(["diff", "--name-only", "--no-relative", "--no-renames", "-z", "HEAD"]));
+    const committedOnly = files.filter((file) => !dirty.has(file));
+    if (committedOnly.length === 0) return new Set();
+    const [onBranch, onBase] = await Promise.all([
+      this.lines(["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", ...committedOnly]),
+      this.lines([
+        "--literal-pathspecs",
+        "log",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "-z",
+        "--format=",
+        `${mergeBase}..${baseRef}`,
+        "--",
+        ...committedOnly,
+      ]),
+    ]);
+    const branchBlobs = new Map(committedOnly.map((file) => [file, DELETED_BLOB]));
+    for (const entry of onBranch) {
+      const tab = entry.indexOf("\t");
+      const blob = entry.slice(0, tab).split(" ")[2];
+      if (tab > 0 && blob) branchBlobs.set(entry.slice(tab + 1), blob);
+    }
+    const baseBlobs = new Map<string, Set<string>>();
+    for (let index = 0; index < onBase.length - 1; index++) {
+      const meta = onBase[index]?.trim() ?? "";
+      if (!meta.startsWith(":")) continue;
+      const file = onBase[index + 1] ?? "";
+      const blob = meta.split(" ")[3];
+      if (blob) baseBlobs.set(file, (baseBlobs.get(file) ?? new Set()).add(blobOrDeleted(blob)));
+      index++;
+    }
+    return new Set(committedOnly.filter((file) => baseBlobs.get(file)?.has(branchBlobs.get(file) ?? "")));
   }
 
   /**
@@ -206,6 +255,10 @@ export class Git {
     if (result.exitCode !== 0 || !value) throw new GitError(message);
     return value;
   }
+}
+
+function blobOrDeleted(blob: string): string {
+  return ZERO_BLOB_PATTERN.test(blob) ? DELETED_BLOB : blob;
 }
 
 /**

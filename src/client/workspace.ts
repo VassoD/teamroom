@@ -13,6 +13,8 @@ import { Git, sessionForRepoRoot, type WorkingState } from "./git.js";
 import { type IgnoreMatcher, loadIgnore } from "./ignore.js";
 
 const FALLBACK_MEMBER_NAME = "me";
+/** As much history as the dashboards read, so every snapshot they show can be refreshed. */
+const REFRESH_ACTIVITY_LIMIT = 300;
 
 export interface Workspace {
   cwd: string;
@@ -137,6 +139,57 @@ export async function reportWork(
     files,
   });
   return { activity, omittedFiles };
+}
+
+/**
+ * Worktrees share the default branch, so a pull or merge in one can finish the
+ * work another one reported, typically when its pull request is merged. No hook
+ * runs in that other worktree, so it would keep showing files it no longer
+ * changes. This sends a fresh snapshot for each of this member's other
+ * worktrees whose last reported files are now partly or fully merged. Returns
+ * the sessions it refreshed.
+ */
+export async function refreshOtherWorktrees(
+  workspace: Workspace,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string[]> {
+  const roots = await workspace.git.liveWorktreeRoots();
+  if (!roots) return [];
+  const ownRoot = await fs.realpath(workspace.repoRoot).catch(() => workspace.repoRoot);
+  const otherRoots: string[] = [];
+  for (const root of roots) {
+    if ((await fs.realpath(root).catch(() => root)) !== ownRoot) otherRoots.push(root);
+  }
+  if (otherRoots.length === 0) return [];
+
+  const { room, me } = await workspace.backend.getRoom(REFRESH_ACTIVITY_LIMIT);
+  const lastReported = new Map<string, string[]>();
+  for (const entry of room.activity) {
+    if (entry.kind === "wip" && entry.member === me && entry.session) {
+      lastReported.set(entry.session, entry.files);
+    }
+  }
+  // The session must come from each worktree's own folder, never from this process's TEAMROOM_SESSION.
+  const otherEnv: NodeJS.ProcessEnv = { ...env, [ENV.session]: undefined };
+  const refreshed = await Promise.all(
+    otherRoots.map(async (root) => {
+      try {
+        const other = await openWorkspace(root, { env: otherEnv });
+        const reported = lastReported.get(other.session);
+        if (!reported || reported.length === 0) return undefined;
+        const state = await other.git.workingState();
+        const current = new Set(state.files.slice(0, MAX_FILES_PER_ACTIVITY));
+        const onlyDropped = current.size < reported.length && [...current].every((file) => reported.includes(file));
+        if (!onlyDropped) return undefined;
+        await reportWork(other, { source: "hook", state });
+        return other.session;
+      } catch {
+        // A worktree that cannot be read now is left as it was; this is best effort.
+        return undefined;
+      }
+    })
+  );
+  return refreshed.filter((session): session is string => session !== undefined);
 }
 
 export async function postNote(
