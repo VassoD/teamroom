@@ -29,7 +29,7 @@ Hooks are only written for agents the repo uses, with the same rule as the MCP c
 
 `teamroom doctor` shows which agents in the repo have hooks and which rely on MCP only.
 
-What `init` writes (its block in `AGENTS.md`, its entry in the MCP configs) never counts as work, so trying teamroom before committing those files does not flag them in every worktree. Anything else you change in those files still counts.
+What `init` writes (its block in `AGENTS.md`, its entry in the MCP configs, and its git hooks when `core.hooksPath` points at a folder in the repo such as `.githooks/`) never counts as work, so trying teamroom before committing those files does not flag them in every worktree. Anything else you change in those files still counts.
 
 ## Connecting other agents
 

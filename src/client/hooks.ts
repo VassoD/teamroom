@@ -6,7 +6,7 @@ export const HOOK_NAMES = ["post-commit", "post-checkout", "post-merge", "post-r
 
 const BLOCK_START = "# >>> teamroom >>>";
 const BLOCK_END = "# <<< teamroom <<<";
-const SHEBANG = "#!/bin/sh";
+export const SHEBANG = "#!/bin/sh";
 const EXECUTABLE_MODE = 0o755;
 
 /** How the hook should launch teamroom when the CLI that installed it still exists on disk. */

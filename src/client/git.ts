@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { GitError } from "./errors.js";
-import { isSetupFile, isSetupOnlyChange } from "./setup-files.js";
+import { isSetupFile, isSetupOnlyChange, mayBeHookFile, type SetupLayout } from "./setup-files.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -137,19 +137,35 @@ export class Git {
    * as its block in AGENTS.md. They are setup, not work, so they never count as overlap.
    */
   private async setupOnlyChanges(files: string[], base: string | undefined): Promise<Set<string>> {
-    const candidates = files.filter(isSetupFile);
-    if (candidates.length === 0) return new Set();
+    const possible = files.filter((file) => isSetupFile(file) || mayBeHookFile(file));
+    if (possible.length === 0) return new Set();
     const root = await this.repoRoot();
+    const layout: SetupLayout = possible.some(mayBeHookFile) ? { hooksDir: await this.hooksDirInCheckout(root) } : {};
+    const candidates = possible.filter((file) => isSetupFile(file, layout));
     const results = await Promise.all(
       candidates.map(async (file) => {
         const [baseContent, currentContent] = await Promise.all([
           base ? this.contentAt(base, file) : Promise.resolve(undefined),
           fs.readFile(path.join(root, file), "utf8").catch(() => undefined),
         ]);
-        return isSetupOnlyChange(file, baseContent, currentContent) ? file : undefined;
+        return isSetupOnlyChange(file, baseContent, currentContent, layout) ? file : undefined;
       })
     );
     return new Set(results.filter((file): file is string => file !== undefined));
+  }
+
+  /**
+   * Git's hooks folder relative to the repo root, in forward slashes, when
+   * `core.hooksPath` puts it inside the checkout. Undefined when it lives elsewhere, such as `.git/hooks`.
+   */
+  private async hooksDirInCheckout(root: string): Promise<string | undefined> {
+    const result = await this.run(["rev-parse", "--git-path", "hooks"], root);
+    const dir = result.stdout.trim();
+    if (result.exitCode !== 0 || dir === "") return undefined;
+    const relative = path.relative(root, path.resolve(root, dir));
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
+    const inCheckout = relative.split(path.sep).join("/");
+    return inCheckout === ".git" || inCheckout.startsWith(".git/") ? undefined : inCheckout;
   }
 
   /** The file as committed at `revision`, or undefined when it did not exist there. */
