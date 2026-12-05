@@ -26,6 +26,8 @@ export const ENV = {
   session: "TEAMROOM_SESSION",
   /** Set to 0 to stop `teamroom mcp` from sharing changes in the background. */
   autoReport: "TEAMROOM_AUTO_REPORT",
+  /** Set to 0 to stop git hook reports from fetching the default branch. */
+  fetch: "TEAMROOM_FETCH",
 } as const;
 
 const configSchema = z.object({

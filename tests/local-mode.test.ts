@@ -377,3 +377,58 @@ describe("refreshing other worktrees after a merge", () => {
     expect(await latestFiles(ongoing.session)).toEqual(["billing.ts"]);
   });
 });
+
+describe("fetching the default branch from a git hook", () => {
+  let tempDir: string;
+  let remote: string;
+  let clone: string;
+  let other: string;
+
+  beforeAll(async () => {
+    tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "teamroom-fetch-")));
+    remote = path.join(tempDir, "remote.git");
+    clone = path.join(tempDir, "clone");
+    other = path.join(tempDir, "other");
+    await git(tempDir, "init", "--quiet", "--bare", "-b", "main", remote);
+    await git(tempDir, "clone", "--quiet", remote, other);
+    await fs.writeFile(path.join(other, "auth.ts"), "export const auth = 1;\n");
+    await git(other, "add", ".");
+    await git(other, "commit", "--quiet", "-m", "initial");
+    await git(other, "push", "--quiet", "origin", "main");
+    await git(tempDir, "clone", "--quiet", remote, clone);
+  });
+
+  afterAll(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("should bring origin/main up to date, then wait a few minutes before fetching again", async () => {
+    await fs.writeFile(path.join(other, "auth.ts"), "export const auth = 2;\n");
+    await git(other, "commit", "--quiet", "-am", "merged on the remote");
+    await git(other, "push", "--quiet", "origin", "main");
+    const pushed = await git(other, "rev-parse", "HEAD");
+    const cloneGit = new Git(clone);
+
+    expect(await cloneGit.fetchDefaultBranch()).toBe(true);
+    expect(await git(clone, "rev-parse", "origin/main")).toBe(pushed);
+    expect(await cloneGit.fetchDefaultBranch()).toBe(false);
+    expect(await cloneGit.fetchDefaultBranch(undefined, Date.now() + 10 * 60_000)).toBe(true);
+  });
+
+  it("should not fetch a repo whose default branch has no remote", async () => {
+    const local = path.join(tempDir, "local");
+    await fs.mkdir(local);
+    await git(local, "init", "--quiet", "-b", "main");
+    await fs.writeFile(path.join(local, "a.ts"), "export const a = 1;\n");
+    await git(local, "add", ".");
+    await git(local, "commit", "--quiet", "-m", "initial");
+    const calls: string[][] = [];
+    const fetch = async (args: string[]): Promise<{ stdout: string; exitCode: number }> => {
+      calls.push(args);
+      return { stdout: "", exitCode: 0 };
+    };
+
+    expect(await new Git(local).fetchDefaultBranch(fetch)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+});
