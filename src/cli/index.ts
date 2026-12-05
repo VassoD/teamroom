@@ -341,6 +341,8 @@ const commands: Record<string, Command> = {
     if (!source) throw new UsageError(`--source must be one of ${ACTIVITY_SOURCES.join(", ")}.`);
     const workspace = await openWorkspace(process.cwd());
     if (source === "hook") await adoptHooks(workspace);
+    if (source === "hook" && process.env[ENV.fetch] !== "0")
+      await workspace.git.fetchDefaultBranch().catch(() => false);
     const { activity, omittedFiles } = await reportWork(workspace, { source, note: values.note });
     if (source === "hook") await refreshOtherWorktrees(workspace).catch(() => []);
     if (!values.quiet) {

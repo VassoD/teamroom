@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -9,6 +9,9 @@ import { isSetupFile, isSetupOnlyChange, mayBeHookFile, type SetupLayout } from 
 const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT_MS = 10_000;
+const FETCH_TIMEOUT_MS = 20_000;
+/** A checkout fetched this recently is fresh enough: hooks fire often, and each fetch is a network call. */
+const FETCH_MIN_INTERVAL_MS = 5 * 60_000;
 const GIT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const SESSION_HASH_LENGTH = 6;
 const SESSION_PREFIX_MAX_LENGTH = 60;
@@ -41,6 +44,28 @@ export const runGit: GitRunner = async (args, cwd) => {
     throw new GitError(`git ${args[0] ?? ""} failed: ${failure.message}`, { cause: error });
   }
 };
+
+/**
+ * Runs a fetch that can never stop to ask for a password: no terminal prompt,
+ * and in its own session, so ssh has no terminal to ask on. A fetch that needs
+ * one simply fails.
+ */
+export const runQuietFetch: GitRunner = (args, cwd) =>
+  new Promise((resolve) => {
+    const child = spawn("git", args, {
+      cwd,
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    const timer = setTimeout(() => child.kill(), FETCH_TIMEOUT_MS);
+    const finish = (exitCode: number): void => {
+      clearTimeout(timer);
+      resolve({ stdout: "", exitCode });
+    };
+    child.on("error", () => finish(1));
+    child.on("close", (code) => finish(code ?? 1));
+  });
 
 export interface WorkingState {
   branch?: string;
@@ -88,6 +113,29 @@ export class Git {
 
   async headCommit(): Promise<string | undefined> {
     return (await this.optional(["rev-parse", "--verify", "--quiet", "HEAD"])) || undefined;
+  }
+
+  /**
+   * Brings the default branch up to date from its remote, so work merged on
+   * GitHub stops counting even before anyone pulls. At most once every few
+   * minutes per checkout, and only for a remote-tracking default branch such
+   * as origin/main. Returns true when it fetched.
+   */
+  async fetchDefaultBranch(fetch: GitRunner = runQuietFetch, now = Date.now()): Promise<boolean> {
+    const [baseRef, remotes, fetchHead] = await Promise.all([
+      this.defaultBranchRef(),
+      this.optional(["remote"]),
+      this.optional(["rev-parse", "--git-path", "FETCH_HEAD"]),
+    ]);
+    const remote = remotes.split("\n").find((name) => name && baseRef?.startsWith(`${name}/`));
+    if (!baseRef || !remote) return false;
+    if (fetchHead) {
+      const lastFetch = await fs.stat(path.resolve(this.cwd, fetchHead)).catch(() => undefined);
+      if (lastFetch && now - lastFetch.mtimeMs < FETCH_MIN_INTERVAL_MS) return false;
+    }
+    const branch = baseRef.slice(remote.length + 1);
+    const result = await fetch(["fetch", "--quiet", "--no-tags", remote, branch], this.cwd);
+    return result.exitCode === 0;
   }
 
   async defaultBranchRef(): Promise<string | undefined> {

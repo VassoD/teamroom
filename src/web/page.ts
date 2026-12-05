@@ -176,6 +176,7 @@ mark.coming { background: none; text-decoration: underline 0.14em dashed var(--o
 .chip.shared .dir { color: inherit; opacity: 0.75; }
 .chip.planned { border-style: dashed; border-color: var(--overlap); }
 .more { font-size: 13px; color: var(--muted); align-self: center; }
+.more-files { margin-top: 18px; font-size: 14px; color: var(--muted); max-width: 68ch; overflow-wrap: anywhere; }
 .none { color: var(--muted); background: var(--surface); border: 1px dashed var(--rule); border-radius: var(--radius-panel); padding: 18px; }
 
 .log li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 2px 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
@@ -357,7 +358,7 @@ export const PAGE_SCRIPT = `"use strict";
   }
 
   function verdictMessage(data, byKey) {
-    var collisions = data.sharedFiles;
+    var collisions = sortedCollisions(data, byKey);
     var coming = data.plannedFiles || [];
     var names = function (keys) {
       return joinNames(keys.map(function (key) { return byKey[key] ? sessionName(data, byKey[key]) : "someone"; }));
@@ -377,14 +378,20 @@ export const PAGE_SCRIPT = `"use strict";
       var allMine = collisions.every(function (file) {
         return file.sessionKeys.every(function (key) { return byKey[key] && byKey[key].isMine; });
       });
+      var betweenPeople = collisions.filter(function (file) { return isBetweenPeople(file, byKey); }).length;
+      var detail = allMine
+        ? "These are all your own folders. Let one finish before the other continues, or they will clash when you merge."
+        : betweenPeople === 0
+          ? (collisions.length === 1 ? "It is" : "Each one is") + " one person in several of their own folders. Let one finish before the other continues."
+          : betweenPeople < collisions.length
+            ? "Agree on who goes first where two people meet; the rest are one person in their own folders. What each one is doing is below."
+            : "Agree on who goes first before everyone continues. What each one is doing is below.";
       return {
         collision: true,
         heading: collisions.length === 1
           ? [{ mark: baseName(first.path), title: first.path, file: true }, " is being changed by " + names(first.sessionKeys) + "."]
           : [{ mark: plural(collisions.length, "file") }, " are being changed in more than one place."],
-        detail: allMine
-          ? "These are all your own folders. Let one finish before the other continues, or they will clash when you merge."
-          : "Agree on who goes first before everyone continues. What each one is doing is below."
+        detail: detail
       };
     }
 
@@ -424,6 +431,26 @@ export const PAGE_SCRIPT = `"use strict";
     };
   }
 
+  function isBetweenPeople(file, byKey) {
+    var members = {};
+    file.sessionKeys.forEach(function (key) { members[byKey[key] ? byKey[key].member : key] = true; });
+    return Object.keys(members).length > 1;
+  }
+
+  /** Files two people are changing come first: they need a conversation, one person's folders do not. */
+  function sortedCollisions(data, byKey) {
+    return data.sharedFiles.slice().sort(function (first, second) {
+      return Number(isBetweenPeople(second, byKey)) - Number(isBetweenPeople(first, byKey));
+    });
+  }
+
+  function moreLine(files, shown, kind) {
+    var hidden = files.slice(shown);
+    if (hidden.length === 0) return null;
+    var listed = hidden.map(function (file) { return baseName(file.path); }).join(", ");
+    return el("p", "more-files", "And " + plural(hidden.length, "more file") + " " + kind + ": " + listed + ".");
+  }
+
   function renderVerdict(data) {
     var byKey = {};
     data.sessions.forEach(function (session) { byKey[session.key] = session; });
@@ -447,7 +474,8 @@ export const PAGE_SCRIPT = `"use strict";
     var parts = [heading, el("p", "", message.detail)];
 
     if (message.collision) {
-      parts.push(el("div", "meets", data.sharedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
+      var collisions = sortedCollisions(data, byKey);
+      parts.push(el("div", "meets", collisions.slice(0, SHARED_FILES_SHOWN).map(function (file) {
         var touching = file.sessionKeys.map(function (key) { return byKey[key]; }).filter(Boolean);
         var chip = sharedChip(file.path);
         var cards = touching.map(function (session) { return touchCard(data, session, "Changing it"); });
@@ -455,6 +483,8 @@ export const PAGE_SCRIPT = `"use strict";
           ? el("div", "meet two", [cards[0], chip, cards[1]])
           : el("div", "meet many", [chip].concat(cards));
       })));
+      var moreShared = moreLine(collisions, SHARED_FILES_SHOWN, "in more than one place");
+      if (moreShared) parts.push(moreShared);
     } else if (message.coming) {
       parts.push(el("div", "meets", data.plannedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
         var cards = file.changingBy.map(function (key) { return byKey[key] && touchCard(data, byKey[key], "Changing it"); })
@@ -465,6 +495,8 @@ export const PAGE_SCRIPT = `"use strict";
           ? el("div", "meet two coming", [cards[0], chip, cards[1]])
           : el("div", "meet many coming", [chip].concat(cards));
       })));
+      var moreComing = moreLine(data.plannedFiles, SHARED_FILES_SHOWN, "about to be changed in two places");
+      if (moreComing) parts.push(moreComing);
     }
     document.getElementById("verdict").replaceChildren.apply(document.getElementById("verdict"), parts);
   }
