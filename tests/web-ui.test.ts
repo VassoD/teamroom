@@ -228,6 +228,32 @@ describe("buildWebDashboard for people who read it from a link", () => {
   });
 });
 
+describe("buildWebDashboard for people who joined but have not started", () => {
+  const quietRoom = room([entry({ session: "app-auth-1287d7", files: ["src/user.ts"] })]);
+
+  it("should list someone in a shared room who has nothing on the page yet", () => {
+    const shared = buildWebDashboard({ room: quietRoom, me: "alice", mode: "shared", here: "x", now: NOW });
+    expect(shared.sessions.map((session) => session.member)).toEqual(["alice"]);
+    expect(shared.notStarted).toEqual([{ member: "bob", joinedAt: minutesAgo(1000) }]);
+  });
+
+  it("should drop them once they show up with a session", () => {
+    const started = buildWebDashboard({
+      room: room([entry({}), entry({ member: "bob", session: "app-billing-6838b5", kind: "note", text: "Billing" })]),
+      me: "alice",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(started.notStarted).toEqual([]);
+  });
+
+  it("should list no one in local mode, where there is nobody to join", () => {
+    const local = buildWebDashboard({ room: quietRoom, me: "alice", mode: "local", here: "x", now: NOW });
+    expect(local.notStarted).toEqual([]);
+  });
+});
+
 describe("createUiApp", () => {
   const dashboard: WebDashboard = buildWebDashboard({
     room: OVERLAPPING_ROOM,

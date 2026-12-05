@@ -73,11 +73,19 @@ export interface WebActivity {
   count: number;
 }
 
+/** Someone in a shared room with nothing to show yet: joined, but has not changed a file or shared a plan lately. */
+export interface WebQuietMember {
+  member: string;
+  joinedAt: string;
+}
+
 /** Everything the browser dashboard shows. Built on the CLI side so the page only renders. */
 export interface WebDashboard {
   room: { name: string; mode: BackendMode; people: number };
   me: string;
   sessions: WebSession[];
+  /** Shared rooms only: people who joined but have no session on the page, so a reader sees they are in. */
+  notStarted: WebQuietMember[];
   sharedFiles: WebSharedFile[];
   plannedFiles: WebPlannedFile[];
   recent: WebActivity[];
@@ -193,10 +201,20 @@ export function buildWebDashboard({
       };
     });
 
+  const withSessions = new Set(sessions.map((session) => session.member));
+  const notStarted: WebQuietMember[] =
+    mode === "shared"
+      ? room.members
+          .filter((member) => !withSessions.has(member.name))
+          .sort((first, second) => second.joinedAt.localeCompare(first.joinedAt))
+          .map((member) => ({ member: member.name, joinedAt: member.joinedAt }))
+      : [];
+
   return {
     room: { name: room.name, mode, people: room.members.length },
     me,
     sessions,
+    notStarted,
     sharedFiles: dashboard.hotFiles.map((hotFile) => ({ path: hotFile.file, sessionKeys: hotFile.sessions })),
     plannedFiles: findPlannedFiles(sessions, sharedPaths),
     recent,
