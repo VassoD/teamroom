@@ -150,6 +150,7 @@ mark.coming { background: none; text-decoration: underline 0.14em dashed var(--o
 .people { display: grid; gap: 12px; }
 .person { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; }
 .person.waiting { border-color: var(--overlap); box-shadow: inset 3px 0 0 var(--overlap); }
+.person.quiet { border-style: dashed; }
 .person .avatar { grid-row: span 2; align-self: start; }
 .person .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .person .name { font-weight: 700; font-size: 17px; }
@@ -470,7 +471,8 @@ export const PAGE_SCRIPT = `"use strict";
 
   function renderSessions(data, now) {
     var list = document.getElementById("sessions");
-    if (data.sessions.length === 0) {
+    var notStarted = data.notStarted || [];
+    if (data.sessions.length === 0 && notStarted.length === 0) {
       list.replaceChildren(el("li", "none", hosted
         ? "No one has worked here in the last 3 days. People show up as soon as they start."
         : "No one has worked here in the last 3 days."));
@@ -483,7 +485,7 @@ export const PAGE_SCRIPT = `"use strict";
     var planned = {};
     (data.plannedFiles || []).forEach(function (file) { planned[file.path] = true; });
 
-    list.replaceChildren.apply(list, data.sessions.map(function (session) {
+    var cards = data.sessions.map(function (session) {
       var status = waiting[session.key]
         ? el("span", "status wait", "Waiting on a file")
         : el("span", "status" + (session.active ? " on" : ""), session.active ? "Working now" : "Quiet, " + ago(session.lastSeen, now));
@@ -511,7 +513,24 @@ export const PAGE_SCRIPT = `"use strict";
           wanted.length > 0 && waiting[session.key] ? fileList(wanted, FILES_SHOWN, function () { return "planned"; }) : null
         ])
       ]);
-    }));
+    });
+    list.replaceChildren.apply(list, cards.concat(notStarted.map(function (quiet) {
+      return quietCard(data, quiet, now);
+    })));
+  }
+
+  function quietCard(data, quiet, now) {
+    var you = quiet.member === data.me;
+    return el("li", "person quiet", [
+      avatar(quiet.member),
+      el("p", "head", [
+        el("span", "name", personName(data, quiet.member)),
+        el("span", "status", "Joined " + ago(quiet.joinedAt, now))
+      ]),
+      el("p", "meta", you
+        ? "Nothing shared yet. You show up here once you change a file or share a plan."
+        : "Nothing shared yet. They show up here once they change a file or share a plan.")
+    ]);
   }
 
   function logLine(data, entry, now) {
