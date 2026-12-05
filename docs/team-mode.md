@@ -23,7 +23,7 @@ teamroom create
 It names the room after the repo folder and you after your git `user.name` (override with `--room-name` and `--name`), sets up the repo like `init`, and prints an invite link. Anyone who has the link can join, so share it privately. Teammates run, inside their clone:
 
 ```sh
-teamroom join 'https://teamroom.example.com/join/room_...#tri_...'
+teamroom join 'https://teamroom.fly.dev/join/room_...#tri_...'
 ```
 
 Membership is saved to `.git/teamroom.json` (mode `600`, never committed) and every worktree shares it. The invite code sits after the `#`, which browsers never send, so it stays out of server logs. Without a scheme, `--server` defaults to `https://` (and `http://` for localhost).
@@ -35,7 +35,7 @@ Membership is saved to `.git/teamroom.json` (mode `600`, never committed) and ev
 Teammates who code run `teamroom ui` in their clone and see the whole room in their browser. For everyone else, such as a product manager, a designer or a lead, the owner makes a read-only link:
 
 ```sh
-teamroom view-link                # owner only; prints https://teamroom.example.com/view#room=...&key=...
+teamroom view-link                # owner only; prints https://teamroom.fly.dev/view#room=...&key=...
 teamroom view-link off            # the link stops working for everyone
 ```
 
