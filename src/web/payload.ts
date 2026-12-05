@@ -222,7 +222,13 @@ export function buildWebDashboard({
   };
 }
 
+/**
+ * Collisions are between people. A plan that names files the same person is
+ * changing in another of their folders is usually that person reporting on
+ * their own work, as an agent in the main checkout often does, not waiting on anyone.
+ */
 function findPlannedFiles(sessions: WebSession[], alreadyShared: Set<string>): WebPlannedFile[] {
+  const memberOf = new Map(sessions.map((session) => [session.key, session.member]));
   const byPath = new Map<string, WebPlannedFile>();
   const entryFor = (path: string): WebPlannedFile => {
     const existing = byPath.get(path) ?? { path, plannedBy: [], changingBy: [] };
@@ -236,8 +242,15 @@ function findPlannedFiles(sessions: WebSession[], alreadyShared: Set<string>): W
       if (!changing.has(path)) entryFor(path).plannedBy.push(session.key);
     }
   }
+  const someoneElse = (key: string, others: string[]): boolean =>
+    others.some((other) => memberOf.get(other) !== memberOf.get(key));
   return [...byPath.values()]
-    .filter((file) => !alreadyShared.has(file.path) && file.plannedBy.length > 0)
-    .filter((file) => file.changingBy.length > 0 || file.plannedBy.length > 1)
+    .filter((file) => !alreadyShared.has(file.path))
+    .map((file) => {
+      const plannedBy = file.plannedBy.filter((key) => someoneElse(key, [...file.changingBy, ...file.plannedBy]));
+      const changingBy = file.changingBy.filter((key) => someoneElse(key, plannedBy));
+      return { path: file.path, plannedBy, changingBy };
+    })
+    .filter((file) => file.plannedBy.length > 0 && (file.changingBy.length > 0 || file.plannedBy.length > 1))
     .sort((first, second) => first.path.localeCompare(second.path));
 }

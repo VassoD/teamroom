@@ -169,6 +169,63 @@ describe("buildWebDashboard for people who read it from a link", () => {
     ]);
   });
 
+  it("should not show someone as waiting on a file they change themselves in another folder", () => {
+    const ownWork = buildWebDashboard({
+      room: room([
+        entry({ member: "bob", session: "feature-bbbbbb", files: ["src/credits.ts"], createdAt: minutesAgo(9) }),
+        entry({
+          member: "bob",
+          session: "main-cccccc",
+          kind: "note",
+          source: "agent",
+          text: "Pull request 20 is up: credits now refund.",
+          files: ["src/credits.ts"],
+          createdAt: minutesAgo(5),
+        }),
+      ]),
+      me: "",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(ownWork.plannedFiles).toEqual([]);
+  });
+
+  it("should still show someone else waiting on a file its owner both plans and changes", () => {
+    const mixed = buildWebDashboard({
+      room: room([
+        entry({ member: "bob", session: "feature-bbbbbb", files: ["src/credits.ts"], createdAt: minutesAgo(9) }),
+        entry({
+          member: "bob",
+          session: "main-cccccc",
+          kind: "note",
+          text: "Pull request 20 is up",
+          files: ["src/credits.ts"],
+          createdAt: minutesAgo(6),
+        }),
+        entry({
+          member: "alice",
+          session: "a-dddddd",
+          kind: "note",
+          text: "Refund credits",
+          files: ["src/credits.ts"],
+          createdAt: minutesAgo(5),
+        }),
+      ]),
+      me: "",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(mixed.plannedFiles).toEqual([
+      {
+        path: "src/credits.ts",
+        plannedBy: expect.arrayContaining(["alice/a-dddddd"]),
+        changingBy: ["bob/feature-bbbbbb"],
+      },
+    ]);
+  });
+
   it("should let a plan lapse once its work was done", () => {
     const done = buildWebDashboard({
       room: room([
