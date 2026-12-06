@@ -105,6 +105,14 @@ describe("teamroom doctor", () => {
 
     expect(checks.filter((check) => check.status !== "ok")).toEqual([]);
     expect(statusOf(checks, "Token")).toBe("ok");
+    expect(statusOf(checks, "Version")).toBe("ok");
+  });
+
+  it("should warn when the installed teamroom is older than the server's", async () => {
+    const checks = await runDoctor(repo, { env: CLEAN_ENV, commandOnPath: onPath, installedVersion: "0.0.1" });
+
+    expect(statusOf(checks, "Version")).toBe("warn");
+    expect(formatDoctor(checks)).toContain("fix: npm install --global teamroom@latest");
   });
 
   it("should flag a revoked token", async () => {

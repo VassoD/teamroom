@@ -35,19 +35,20 @@ fly auth login
 fly launch --copy-config --no-deploy --name <your-app-name>
 fly volumes create teamroom_data --size 1 --region cdg
 fly secrets set TEAMROOM_CREATE_KEY="$(openssl rand -base64 24)"
-fly deploy --ha=false
+fly deploy --ha=false --build-arg TEAMROOM_VERSION=<release-tag>
 ```
 
 - `--ha=false` keeps it to one machine. A volume attaches to one machine, and a second one would see different rooms.
 - Idle machines stop and wake on the next request. The first hook after a quiet spell waits about a second; hooks run in the background, so nobody notices. Set `min_machines_running = 1` in `fly.toml` to keep it warm.
 - Your server is then `https://<your-app-name>.fly.dev`. Check it with `curl https://<your-app-name>.fly.dev/health`.
+- `GET /version` returns the teamroom version the server runs. When it is newer than a teammate's, `teamroom doctor` and their agents' session briefing tell them to update. `package.json` in the repo holds a placeholder (`0.1.0`), so `TEAMROOM_VERSION` gives the image the release you deploy, such as `v0.2.0`. Deploy from a checkout of that release tag. Without the argument the server reports `0.1.0` and nobody is told to update.
 
 Back up the volume with `fly volumes snapshots list`. Fly takes daily snapshots by default.
 
 ## Docker anywhere else
 
 ```sh
-docker build -t teamroom .
+docker build --build-arg TEAMROOM_VERSION=<release-tag> -t teamroom .
 docker run -d -p 8787:8787 -v teamroom-data:/data -e TEAMROOM_CREATE_KEY=... teamroom
 ```
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/server/app.js";
 import { MemoryRoomStore } from "../src/store/memory-store.js";
+import { PACKAGE_VERSION } from "../src/version.js";
 
 type App = ReturnType<typeof createApp>;
 
@@ -55,6 +56,13 @@ describe("teamroom HTTP API", () => {
 
   beforeEach(async () => {
     setup = await setUpRoom();
+  });
+
+  it("should report the teamroom version it runs without a token", async () => {
+    const { status, json } = await call(setup.app, "GET", "/version");
+
+    expect(status).toBe(200);
+    expect(json.data).toEqual({ version: PACKAGE_VERSION });
   });
 
   it("should make the room creator the owner", async () => {

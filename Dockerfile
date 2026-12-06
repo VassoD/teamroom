@@ -17,6 +17,13 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# package.json holds a placeholder between releases. The server reports this
+# version at GET /version, and clients warn their user when theirs is older,
+# so build with the release, such as --build-arg TEAMROOM_VERSION=v0.2.0.
+ARG TEAMROOM_VERSION=""
+RUN if [ -n "$TEAMROOM_VERSION" ]; then \
+      npm version "${TEAMROOM_VERSION#v}" --no-git-tag-version --allow-same-version; \
+    fi
 COPY --from=build /app/dist ./dist
 RUN mkdir -p /data && chown node:node /data
 USER node

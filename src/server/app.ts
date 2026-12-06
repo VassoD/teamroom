@@ -32,6 +32,7 @@ import {
 } from "../core/schemas.js";
 import type { Member, Room } from "../core/types.js";
 import { RoomNotFoundError, type RoomStore, StoreLockTimeoutError } from "../store/store.js";
+import { PACKAGE_VERSION } from "../version.js";
 import { JOIN_HTML, JOIN_SCRIPT, JOIN_STYLES } from "../web/join-page.js";
 import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES } from "../web/page.js";
 import { buildWebDashboard } from "../web/payload.js";
@@ -181,6 +182,9 @@ export function createApp({
   app.notFound((context) => errorResponse(context, 404, "NOT_FOUND", "No route matches this request."));
 
   app.get("/health", (context) => context.json({ data: { status: "ok" } }));
+
+  // Clients compare this with their own version to tell people when to update.
+  app.get("/version", (context) => context.json({ data: { version: PACKAGE_VERSION } }));
 
   // Invite links point here. The invite code is in the URL fragment, which
   // browsers never send: the page reads it in the browser and the server never sees it.
