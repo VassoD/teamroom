@@ -5,6 +5,7 @@ import { z } from "zod";
 import { overlapSignature } from "../core/overlap.js";
 import { AFTER_SHARED_EDIT, overlapRuleAsBullets } from "../core/overlap-rule.js";
 import { buildDashboard, type SessionSummary } from "../dashboard/model.js";
+import { isOlderVersion, PACKAGE_VERSION, UPDATE_COMMAND } from "../version.js";
 import { localStoreDir } from "./backend.js";
 import {
   checkOverlap,
@@ -46,8 +47,14 @@ export interface AgentHookEvent {
 /** What teamroom wants from any agent's hook, before it is put in that agent's output format. */
 export type HookDecision = { type: "none" } | { type: "context"; text: string } | { type: "deny"; reason: string };
 
-export async function decideHook(event: AgentHookEvent, workspace: Workspace): Promise<HookDecision> {
-  if (event.event === "SessionStart") return { type: "context", text: await sessionBriefing(workspace) };
+export async function decideHook(
+  event: AgentHookEvent,
+  workspace: Workspace,
+  installedVersion = PACKAGE_VERSION
+): Promise<HookDecision> {
+  if (event.event === "SessionStart") {
+    return { type: "context", text: await sessionBriefing(workspace, installedVersion) };
+  }
   if (!event.file) return { type: "none" };
   if (event.event === "PreToolUse") return guardEdit(workspace, event.file, event.sessionId);
   await reportEdit(workspace, { file: event.file, agent: event.agent });
@@ -58,8 +65,12 @@ export async function decideHook(event: AgentHookEvent, workspace: Workspace): P
  * Tells a new agent session who else is working in the repo and on what, so
  * it can plan around them before it touches anything.
  */
-async function sessionBriefing(workspace: Workspace): Promise<string> {
-  const { room, me } = await workspace.backend.getRoom(BRIEFING_ACTIVITY_LIMIT);
+async function sessionBriefing(workspace: Workspace, installedVersion: string): Promise<string> {
+  const [{ room, me }, serverVersion] = await Promise.all([
+    workspace.backend.getRoom(BRIEFING_ACTIVITY_LIMIT),
+    // A server older than the version endpoint, or a slow one, only means no update notice.
+    workspace.backend.serverVersion?.().catch(() => undefined),
+  ]);
   const now = new Date();
   const others = buildDashboard(room, me, now, workspace.isIgnored)
     .members.flatMap((member) => member.sessions)
@@ -80,6 +91,12 @@ async function sessionBriefing(workspace: Workspace): Promise<string> {
       "",
       "Avoid these files unless the task needs them. If it does, tell the user who else is in them before editing.",
       UNTRUSTED_TEXT_NOTICE
+    );
+  }
+  if (serverVersion && isOlderVersion(installedVersion, serverVersion)) {
+    lines.push(
+      "",
+      `Tell the user their teamroom ${installedVersion} is older than the ${oneLine(serverVersion)} the room server runs, so they may miss fixes their teammates have. They can update with \`${UPDATE_COMMAND}\`.`
     );
   }
   return lines.join("\n");

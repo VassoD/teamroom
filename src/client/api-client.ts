@@ -15,6 +15,7 @@ const errorEnvelopeSchema = z.object({
 const successEnvelopeSchema = z.object({ data: z.unknown() });
 
 const healthResponseSchema = z.object({ status: z.literal("ok") });
+const versionResponseSchema = z.object({ version: z.string() });
 
 const createdRoomSchema = z.object({ room: roomViewSchema, me: z.string(), inviteCode: z.string(), token: z.string() });
 const joinedRoomSchema = z.object({ room: roomViewSchema, me: z.string(), token: z.string() });
@@ -66,6 +67,17 @@ export class ApiClient {
 
   async health(): Promise<void> {
     await this.request({ method: "GET", path: "/health", schema: healthResponseSchema, retry: false });
+  }
+
+  /** The teamroom version the server runs. Servers older than this endpoint answer 404. */
+  async version(): Promise<string> {
+    const { version } = await this.request({
+      method: "GET",
+      path: "/version",
+      schema: versionResponseSchema,
+      retry: false,
+    });
+    return version;
   }
 
   async createRoom(name: string, member: string, createKey?: string): Promise<z.infer<typeof createdRoomSchema>> {

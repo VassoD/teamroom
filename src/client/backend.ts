@@ -26,6 +26,8 @@ export interface RoomBackend {
   getRoom(limit?: number): Promise<{ room: RoomView; me: string }>;
   postActivity(input: PostActivityRequest): Promise<Activity>;
   findOverlaps(query: OverlapQuery): Promise<FileOverlap[]>;
+  /** The teamroom version the server runs. Local mode has no server, so nothing to compare with. */
+  serverVersion?(): Promise<string>;
 }
 
 export class SharedBackend implements RoomBackend {
@@ -46,6 +48,10 @@ export class SharedBackend implements RoomBackend {
 
   async findOverlaps(query: OverlapQuery): Promise<FileOverlap[]> {
     return this.client.findOverlaps(this.roomId, query);
+  }
+
+  async serverVersion(): Promise<string> {
+    return this.client.version();
   }
 }
 

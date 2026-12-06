@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { isOlderVersion, PACKAGE_VERSION, UPDATE_COMMAND } from "../version.js";
 import { agentHookStatus } from "./agent-hooks.js";
 import { agentsMdHasTeamroom } from "./agents-md.js";
 import { ApiClient } from "./api-client.js";
@@ -11,6 +12,7 @@ import { describeError } from "./errors.js";
 import { Git } from "./git.js";
 import { HOOK_NAMES, installedHooks } from "./hooks.js";
 import { mcpConfigHasTeamroom } from "./mcp-config.js";
+import { oneLine } from "./workspace.js";
 
 const execFileAsync = promisify(execFile);
 const COMMAND_LOOKUP_TIMEOUT_MS = 2_000;
@@ -28,6 +30,7 @@ export interface DoctorCheck {
 interface DoctorOptions {
   env?: NodeJS.ProcessEnv;
   commandOnPath?: (command: string) => Promise<boolean>;
+  installedVersion?: string;
 }
 
 /**
@@ -198,6 +201,8 @@ export async function runDoctor(cwd: string, options: DoctorOptions = {}): Promi
     return checks;
   }
 
+  checks.push(await versionCheck(client, options.installedVersion ?? PACKAGE_VERSION));
+
   try {
     const { room } = await client.getRoom(config.roomId, 1);
     checks.push({ name: "Token", status: "ok", detail: `Accepted by "${room.name}".` });
@@ -210,6 +215,22 @@ export async function runDoctor(cwd: string, options: DoctorOptions = {}): Promi
     });
   }
   return checks;
+}
+
+async function versionCheck(client: ApiClient, installed: string): Promise<DoctorCheck> {
+  const reported = await client.version().catch(() => undefined);
+  if (reported === undefined) {
+    return { name: "Version", status: "ok", detail: `${installed}. The server does not report its version.` };
+  }
+  const serverVersion = oneLine(reported);
+  return isOlderVersion(installed, serverVersion)
+    ? {
+        name: "Version",
+        status: "warn",
+        detail: `You run teamroom ${installed} and the server runs ${serverVersion}, so you may miss fixes your teammates have.`,
+        fix: UPDATE_COMMAND,
+      }
+    : { name: "Version", status: "ok", detail: `${installed}, the server runs ${serverVersion}.` };
 }
 
 const HUSKY_HOOKS_DIR = /(^|\/)\.husky(\/_)?\/?$/;
