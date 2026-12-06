@@ -68,6 +68,7 @@ Plan, log template and results: [dogfooding.md](dogfooding.md).
 
 - [ ] Dogfood for a week with 3 parallel agents on a real repo
 - [ ] Log every warning and mark whether it changed a decision (useful / noise)
+- [ ] At the next team session, count warnings, real cross-person clashes, changed decisions and merge conflicts (tally in [dogfooding.md](dogfooding.md#team-session))
 - [ ] Use the results to decide priorities: if file warnings are mostly noise, invest in sections 1 and 4
 - [ ] Clean up version mismatch: local `package.json` says 0.1.0, npm has 0.2.0
 

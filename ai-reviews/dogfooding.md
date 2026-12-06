@@ -50,6 +50,23 @@ Format: `date  where  file  verdict  (agents involved, what happened)`
 
 ```
 
+## Team session
+
+At the next session where teammates on other machines share one room (see [team mode](../docs/team-mode.md)), keep the same log and count four things at the end. The week above is mostly one person's worktrees, so this is the only place cross-person numbers come from.
+
+| | How to count | Count |
+| --- | --- | --- |
+| Warnings | Every log line except `missed` | |
+| Real cross-person clashes | Warnings where the other session was another person and you were both changing the same code, not just the same file | |
+| Changed decisions | Warnings marked `useful`: someone waited, split the work, talked or rebased because of it | |
+| Merge conflicts | Every conflict git reported when merging that day, and how many of them teamroom warned about first | |
+
+For each warning, name the other person in the log line's brackets and say whether you were both in the same function or only the same file, so the cross-person clash count can be filled in from the log.
+
+teamroom does not store the warnings it shows, so these come from the log, not from the dashboard.
+
+**Session:** date _____, people _____, agents _____
+
 ## Results
 
 Fill in at the end of the week.
