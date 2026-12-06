@@ -223,6 +223,8 @@ export const PAGE_SCRIPT = `"use strict";
   var STOP_POLLING = -1;
 
   var failures = 0;
+  var nextPoll = null;
+  var polling = false;
   var lastData = null;
   var lastVerdict = "";
   var hadCollisions = false;
@@ -648,7 +650,11 @@ export const PAGE_SCRIPT = `"use strict";
     setLive(false);
   }
 
+  // Every request wakes a hosted server that sleeps when idle, so a tab nobody is looking at does not poll.
   function poll() {
+    nextPoll = null;
+    if (document.hidden) return;
+    polling = true;
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
     request(controller.signal)
@@ -685,11 +691,18 @@ export const PAGE_SCRIPT = `"use strict";
         showProblem(message, Math.min(POLL_MS * Math.pow(2, failures), MAX_BACKOFF_MS));
       })
       .finally(function () {
+        polling = false;
         clearTimeout(timeout);
         showUpdated();
         if (failures === STOP_POLLING) return;
-        setTimeout(poll, Math.min(POLL_MS * Math.pow(2, failures), MAX_BACKOFF_MS));
+        nextPoll = setTimeout(poll, Math.min(POLL_MS * Math.pow(2, failures), MAX_BACKOFF_MS));
       });
+  }
+
+  function pollWhenShown() {
+    if (document.hidden || polling || failures === STOP_POLLING) return;
+    clearTimeout(nextPoll);
+    poll();
   }
 
   if (hosted) {
@@ -698,6 +711,7 @@ export const PAGE_SCRIPT = `"use strict";
   if (hosted && (!viewRoom || !viewKey)) {
     stopWith("This link is missing its key. Ask the room owner for the full view link: it ends with #room=...&key=...");
   } else {
+    document.addEventListener("visibilitychange", pollWhenShown);
     poll();
   }
 })();
