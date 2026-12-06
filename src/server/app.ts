@@ -43,6 +43,8 @@ const MAX_BODY_BYTES = 128 * 1024;
 const DASHBOARD_ACTIVITY_LIMIT = 300;
 /** The server never sees a repo's .teamroomignore, so view links leave out only the built-in lockfiles. */
 const isIgnoredOnServer = compileIgnore(DEFAULT_IGNORED_PATTERNS);
+const DASHBOARD_PATH = /^\/v1\/rooms\/[^/]+\/dashboard$/;
+const FIRST_ERROR_STATUS = 400;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
@@ -135,6 +137,10 @@ export function createApp({
     context.set("requestId", requestId);
     context.header("X-Request-Id", requestId);
     await next();
+    // An open view link polls every few seconds, so successful polls would bury every other line.
+    const isRoutinePoll =
+      context.req.method === "GET" && DASHBOARD_PATH.test(context.req.path) && context.res.status < FIRST_ERROR_STATUS;
+    if (isRoutinePoll) return;
     logger("info", "request", {
       requestId,
       method: context.req.method,
