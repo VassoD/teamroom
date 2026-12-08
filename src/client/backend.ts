@@ -82,9 +82,12 @@ export class LocalBackend implements RoomBackend {
     this.store = new FileRoomStore(localStoreDir(gitCommonDir));
   }
 
+  /** Leaves out removed worktrees, so dashboards stop showing their last changes as work in progress. */
   async getRoom(limit = DEFAULT_ACTIVITY_LIMIT): Promise<{ room: RoomView; me: string }> {
-    const room = (await this.store.get(LOCAL_ROOM_ID)) ?? this.emptyRoom();
-    return { room: toRoomView(withMember(room, this.member), limit), me: this.member };
+    const [stored, live] = await Promise.all([this.store.get(LOCAL_ROOM_ID), this.liveSessions()]);
+    const room = withMember(stored ?? this.emptyRoom(), this.member);
+    const activity = live ? room.activity.filter((entry) => isFromLiveCheckout(entry, live)) : room.activity;
+    return { room: toRoomView({ ...room, activity }, limit), me: this.member };
   }
 
   async postActivity(input: PostActivityRequest): Promise<Activity> {
