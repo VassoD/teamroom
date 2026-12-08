@@ -305,6 +305,38 @@ describe("buildWebDashboard for people who joined but have not started", () => {
     expect(started.notStarted).toEqual([]);
   });
 
+  it("should not call someone new once their work has aged off the page, since the history still shows it", () => {
+    const wentQuiet = buildWebDashboard({
+      room: room([
+        entry({}),
+        entry({
+          member: "bob",
+          session: "app-billing-6838b5",
+          kind: "note",
+          text: "Billing",
+          createdAt: minutesAgo(5000),
+        }),
+      ]),
+      me: "alice",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(wentQuiet.sessions.map((session) => session.member)).toEqual(["alice"]);
+    expect(wentQuiet.notStarted).toEqual([]);
+  });
+
+  it("should still list someone whose only trace is an agent saying it is online", () => {
+    const onlyPresence = buildWebDashboard({
+      room: room([entry({}), entry({ member: "bob", session: "app-billing-6838b5", kind: "presence", files: [] })]),
+      me: "alice",
+      mode: "shared",
+      here: "x",
+      now: NOW,
+    });
+    expect(onlyPresence.notStarted.map((quiet) => quiet.member)).toEqual(["bob"]);
+  });
+
   it("should list no one in local mode, where there is nobody to join", () => {
     const local = buildWebDashboard({ room: quietRoom, me: "alice", mode: "local", here: "x", now: NOW });
     expect(local.notStarted).toEqual([]);

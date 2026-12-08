@@ -73,7 +73,7 @@ export interface WebActivity {
   count: number;
 }
 
-/** Someone in a shared room with nothing to show yet: joined, but has not changed a file or shared a plan lately. */
+/** Someone in a shared room with nothing to show yet: joined, but has never changed a file or shared a plan. */
 export interface WebQuietMember {
   member: string;
   joinedAt: string;
@@ -84,7 +84,7 @@ export interface WebDashboard {
   room: { name: string; mode: BackendMode; people: number };
   me: string;
   sessions: WebSession[];
-  /** Shared rooms only: people who joined but have no session on the page, so a reader sees they are in. */
+  /** Shared rooms only: people who joined but have not done anything yet, so a reader sees they are in. */
   notStarted: WebQuietMember[];
   sharedFiles: WebSharedFile[];
   plannedFiles: WebPlannedFile[];
@@ -201,11 +201,12 @@ export function buildWebDashboard({
       };
     });
 
-  const withSessions = new Set(sessions.map((session) => session.member));
+  // Someone whose work has aged off the page already shows in the history, so "nothing shared yet" would contradict it.
+  const hasWorked = new Set(room.activity.filter((entry) => entry.kind !== "presence").map((entry) => entry.member));
   const notStarted: WebQuietMember[] =
     mode === "shared"
       ? room.members
-          .filter((member) => !withSessions.has(member.name))
+          .filter((member) => !hasWorked.has(member.name))
           .sort((first, second) => second.joinedAt.localeCompare(first.joinedAt))
           .map((member) => ({ member: member.name, joinedAt: member.joinedAt }))
       : [];
