@@ -84,7 +84,7 @@ Then give each agent its own worktree and start them:
 ```sh
 git worktree add ../app-auth -b feat/auth && (cd ../app-auth && claude)
 git worktree add ../app-billing -b feat/billing && (cd ../app-billing && codex)
-teamroom watch    # live view: every session, its agent, and files in more than one place
+teamroom watch    # live view: overlaps first with each side's plan, then every session
 ```
 
 `teamroom doctor` checks every piece and prints the command that fixes each problem.

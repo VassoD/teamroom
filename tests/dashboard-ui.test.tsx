@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe("DashboardApp", () => {
-  it("should show members, their agents, and the file both are changing", async () => {
+  it("should put the overlap first, with who is in it and each side's plan", async () => {
     const fetchRoom: FetchRoom = async () => ({ room: ROOM, me: "alice" });
     const app = render(<DashboardApp fetchRoom={fetchRoom} fixedNow={NOW} pollIntervalMs={60_000} />);
     cleanup = app.unmount;
@@ -67,21 +67,42 @@ describe("DashboardApp", () => {
     expect(frame).toContain("Dark mode");
     expect(frame).toContain("2 people");
     expect(frame).toContain("1 agent open");
-    expect(frame).toContain("1 file being changed in more than one place");
-    expect(frame).toContain("src/theme.ts  alice, bob");
+    expect(frame).toContain("You and bob are both changing 1 file");
+    expect(frame).toContain("src/theme.ts");
     expect(frame).toContain("Restyling the header only.");
+    expect(frame).toContain("No plan shared. Latest: Changing 2 files on feat/theme.");
+    expect(frame.indexOf("You and bob")).toBeLessThan(frame.indexOf("Everyone"));
   });
 
-  it("should move the selection with the arrow keys and show that session's files", async () => {
+  it("should say so plainly when nothing overlaps", async () => {
+    const calm: RoomView = {
+      ...ROOM,
+      activity: ROOM.activity.map((item) =>
+        item.member === "bob" && item.kind === "wip" ? { ...item, files: ["src/Header.tsx"] } : item
+      ),
+    };
+    const fetchRoom: FetchRoom = async () => ({ room: calm, me: "alice" });
+    const app = render(<DashboardApp fetchRoom={fetchRoom} fixedNow={NOW} pollIntervalMs={60_000} />);
+    cleanup = app.unmount;
+    await waitForRender();
+    expect(app.lastFrame()).toContain("No overlaps. 2 sessions are working on separate files.");
+  });
+
+  it("should move from the overlap to each session and open its files in place", async () => {
     const fetchRoom: FetchRoom = async () => ({ room: ROOM, me: "alice" });
     const app = render(<DashboardApp fetchRoom={fetchRoom} fixedNow={NOW} pollIntervalMs={60_000} />);
     cleanup = app.unmount;
     await waitForRender();
-    expect(app.lastFrame()).toContain("alice in web on feat/theme");
+    expect(app.lastFrame()).not.toContain("also bob in app");
 
     app.stdin.write(ARROW_DOWN);
     await waitForRender();
-    expect(app.lastFrame()).toContain("bob in app on main");
+    expect(app.lastFrame()).toContain("! src/theme.ts   also bob in app");
+    expect(app.lastFrame()).toContain("src/tokens.css");
+
+    app.stdin.write(ARROW_DOWN);
+    await waitForRender();
+    expect(app.lastFrame()).toContain("! src/theme.ts   also you in web");
   });
 
   it("should explain the problem when the room can't be read", async () => {

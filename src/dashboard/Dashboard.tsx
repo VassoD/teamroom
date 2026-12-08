@@ -1,15 +1,17 @@
-import { Box, Text, useApp, useInput } from "ink";
+import { Box, Text, useApp, useInput, useStdout } from "ink";
 import { useEffect, useMemo, useState } from "react";
 import { Header } from "./Header.js";
-import { HotFiles } from "./HotFiles.js";
 import { MemberList } from "./MemberList.js";
 import { buildDashboard, flattenSessions } from "./model.js";
-import { RecentActivity } from "./RecentActivity.js";
-import { SessionDetail } from "./SessionDetail.js";
+import { Overlaps } from "./Overlaps.js";
 import { StatusBar } from "./StatusBar.js";
+import { NARROW_COLUMNS } from "./theme.js";
 import { type FetchRoom, useRoomPolling } from "./useRoomPolling.js";
 
 const CLOCK_TICK_MS = 1_000;
+const DEFAULT_COLUMNS = 100;
+/** Overlaps and sessions share one selection, so their keys must not collide. */
+const OVERLAP_PREFIX = "overlap:";
 
 interface DashboardProps {
   fetchRoom: FetchRoom;
@@ -30,24 +32,30 @@ export function DashboardApp({ fetchRoom, pollIntervalMs, fixedNow, isIgnored }:
     [snapshot, now, isIgnored]
   );
 
+  const { stdout } = useStdout();
+  const narrow = (stdout.columns ?? DEFAULT_COLUMNS) < NARROW_COLUMNS;
+
   const sessions = useMemo(() => (dashboard ? flattenSessions(dashboard) : []), [dashboard]);
-  const hotSessionKeys = useMemo(
-    () => new Set(dashboard?.hotFiles.flatMap((hotFile) => hotFile.sessions) ?? []),
-    [dashboard]
+  const sessionsByKey = useMemo(() => new Map(sessions.map((session) => [session.key, session])), [sessions]);
+  // Overlaps come first, then every session, in the order they appear on screen.
+  const selectable = useMemo(
+    () => [
+      ...(dashboard?.overlaps.map((group) => `${OVERLAP_PREFIX}${group.key}`) ?? []),
+      ...sessions.map((session) => session.key),
+    ],
+    [dashboard, sessions]
   );
-  const selectedIndex = Math.max(
-    0,
-    sessions.findIndex((session) => session.key === selectedKey)
-  );
-  const selected = sessions[selectedIndex];
+  const selectedIndex = Math.max(0, selectable.indexOf(selectedKey ?? ""));
+  const selected = selectable[selectedIndex];
+  const selectedOverlap = selected?.startsWith(OVERLAP_PREFIX) ? selected.slice(OVERLAP_PREFIX.length) : undefined;
 
   useInput((input, key) => {
     if (input === "q" || key.escape) exit();
     if (input === "r") refresh();
-    if (sessions.length === 0) return;
-    if (key.downArrow || input === "j") setSelectedKey(sessions[(selectedIndex + 1) % sessions.length]?.key);
+    if (selectable.length === 0) return;
+    if (key.downArrow || input === "j") setSelectedKey(selectable[(selectedIndex + 1) % selectable.length]);
     if (key.upArrow || input === "k") {
-      setSelectedKey(sessions[(selectedIndex - 1 + sessions.length) % sessions.length]?.key);
+      setSelectedKey(selectable[(selectedIndex - 1 + selectable.length) % selectable.length]);
     }
   });
 
@@ -62,11 +70,20 @@ export function DashboardApp({ fetchRoom, pollIntervalMs, fixedNow, isIgnored }:
 
   return (
     <Box flexDirection="column">
-      <Header dashboard={dashboard} />
-      <HotFiles hotFiles={dashboard.hotFiles} />
-      <MemberList dashboard={dashboard} selectedKey={selected?.key} hotSessionKeys={hotSessionKeys} now={now} />
-      <SessionDetail session={selected} hotFiles={dashboard.hotFiles} now={now} />
-      <RecentActivity activity={dashboard.recent} now={now} />
+      <Header dashboard={dashboard} narrow={narrow} />
+      <Box marginTop={1} flexDirection="column">
+        <Overlaps
+          overlaps={dashboard.overlaps}
+          sessionsByKey={sessionsByKey}
+          me={dashboard.me}
+          openKey={selectedOverlap}
+          selectedKey={selectedOverlap}
+          workingCount={dashboard.totals.activeSessions}
+          narrow={narrow}
+          now={now}
+        />
+      </Box>
+      <MemberList dashboard={dashboard} selectedKey={selected} narrow={narrow} now={now} />
       <StatusBar lastUpdated={lastUpdated} error={error} now={now} />
     </Box>
   );

@@ -1,9 +1,10 @@
-/** Same meanings as the website: teal for people, violet for agents, yellow for overlap. */
+/** Yellow for overlap, violet for agents, green for working, blue for you. */
 export const COLORS = {
-  accent: "#3DBFA9",
-  agent: "#9489F2",
-  overlap: "#F4C84A",
-  active: "#3DBFA9",
+  accent: "#F2B544",
+  agent: "#A99CF2",
+  overlap: "#F2B544",
+  active: "#5CC49F",
+  me: "#8DC2F0",
   error: "#F07178",
 } as const;
 
@@ -12,4 +13,10 @@ export const SYMBOLS = {
   idle: "○",
   agent: "◆",
   selected: "›",
+  collapsed: "▸",
+  shared: "!",
+  calm: "✓",
 } as const;
+
+/** Narrower terminals drop the branch column and shorten agent names. */
+export const NARROW_COLUMNS = 96;
