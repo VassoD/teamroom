@@ -59,4 +59,17 @@ describe("loadIgnore", () => {
       await fs.rm(repoRoot, { recursive: true, force: true });
     }
   });
+
+  it("should ignore a node_modules link that git reports as one untracked file", async () => {
+    const repoRoot = await fs.mkdtemp(path.join(os.tmpdir(), "teamroom-ignore-"));
+    try {
+      const isIgnored = await loadIgnore(repoRoot);
+
+      expect(isIgnored("node_modules")).toBe(true);
+      expect(isIgnored("videos/node_modules")).toBe(true);
+      expect(isIgnored("src/node_modules_helper.ts")).toBe(false);
+    } finally {
+      await fs.rm(repoRoot, { recursive: true, force: true });
+    }
+  });
 });

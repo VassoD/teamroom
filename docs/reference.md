@@ -23,7 +23,7 @@ teamroom check || echo "someone else is in these files"
 
 ## Ignoring files
 
-Lockfiles never count as overlap. Add your own patterns (generated code, snapshots) to a `.teamroomignore` at the repo root, gitignore style, with `!` to re-include.
+Lockfiles and `node_modules` never count as overlap. Add your own patterns (generated code, snapshots) to a `.teamroomignore` at the repo root, gitignore style, with `!` to re-include.
 
 ## Environment variables
 

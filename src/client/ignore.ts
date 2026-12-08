@@ -13,6 +13,9 @@ export const IGNORE_FILE = ".teamroomignore";
 export const DEFAULT_IGNORED_PATTERNS = [
   // Each person's own Claude Code settings, which teamroom's own setup writes in every worktree.
   ".claude/settings.local.json",
+  // Worktrees often link node_modules from the main checkout, and git only ignores
+  // that link when .gitignore says `node_modules` rather than `node_modules/`.
+  "node_modules",
   "package-lock.json",
   "npm-shrinkwrap.json",
   "yarn.lock",
