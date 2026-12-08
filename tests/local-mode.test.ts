@@ -230,6 +230,27 @@ describe("local mode: parallel agents in two worktrees, no server", () => {
 
     expect(await sessionsInFile()).toEqual([]);
   });
+
+  it("should leave a removed worktree off the dashboard", async () => {
+    const removedRoot = path.join(tempDir, "d");
+    await git(path.join(tempDir, "repo"), "worktree", "add", "--quiet", "-b", "feature-d", removedRoot);
+    const removed = await openWorkspace(removedRoot, { env: ENV });
+    await fs.writeFile(path.join(removedRoot, "src", "invoices.ts"), "export const invoices = 1;\n");
+    await reportWork(removed, { source: "hook" });
+    const dashboardSessions = async (): Promise<string[]> => {
+      const { room, me } = await worktreeB.backend.getRoom(1000);
+      return buildDashboard(room, me).members.flatMap((member) =>
+        member.sessions.flatMap((session) => (session.session ? [session.session] : []))
+      );
+    };
+    expect(await dashboardSessions()).toContain(removed.session);
+
+    await git(path.join(tempDir, "repo"), "worktree", "remove", "--force", removedRoot);
+
+    const after = await dashboardSessions();
+    expect(after).not.toContain(removed.session);
+    expect(after).toContain(worktreeB.session);
+  });
 });
 
 describe("working state", () => {
