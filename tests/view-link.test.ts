@@ -157,7 +157,7 @@ describe("view links", () => {
 describe("hosted view page", () => {
   it("should serve the page and its assets with a strict content security policy", async () => {
     const app = createApp({ store: new MemoryRoomStore() });
-    for (const path of ["/view", "/app.js", "/app.css"]) {
+    for (const path of ["/view", "/app.js", "/app.css", "/fonts/unbounded.woff2"]) {
       const response = await app.request(path);
       expect(response.status, path).toBe(200);
       expect(response.headers.get("content-security-policy"), path).toContain("script-src 'self'");

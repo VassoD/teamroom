@@ -1,21 +1,38 @@
 /**
  * The browser dashboard: one page, one stylesheet, one script, no build step.
- * Colors and type follow site/index.html. The script never writes HTML from
+ * The look is described in DESIGN.md. The script never writes HTML from
  * data: notes and file names come from other sessions, so they go in as text.
  */
+
+import { FONT_LICENSES, PAGE_FONTS } from "./fonts.js";
 
 /** Sent with the page, its assets and its data, by `teamroom ui` and by the server. */
 export const PAGE_SECURITY_HEADERS = {
   // Notes and file names come from other sessions: the page renders them as text, and this blocks anything else.
   "Content-Security-Policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
 } as const;
 
+/** Fonts are the same for every page of a release, so browsers may keep them while the page itself is never cached. */
+const FONT_CACHE_CONTROL = "public, max-age=86400";
+export const FONT_LICENSE_PATH = "/fonts/LICENSE.txt";
+const fontFiles = new Map(Object.entries(PAGE_FONTS).map(([path, base64]) => [path, Buffer.from(base64, "base64")]));
+
+/** Answers a request for one of the page's fonts or their license, or returns undefined for any other path. */
+export function pageFontResponse(path: string): Response | undefined {
+  const headers = { ...PAGE_SECURITY_HEADERS, "Cache-Control": FONT_CACHE_CONTROL };
+  if (path === FONT_LICENSE_PATH) {
+    return new Response(FONT_LICENSES, { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+  }
+  const font = fontFiles.get(path);
+  return font ? new Response(font, { headers: { ...headers, "Content-Type": "font/woff2" } }) : undefined;
+}
+
 const FAVICON =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23F4C84A'/%3E%3C/svg%3E";
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='4' fill='%23262A33'/%3E%3Ccircle cx='8' cy='8' r='3.2' fill='%23F2545B'/%3E%3C/svg%3E";
 
 export const PAGE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -24,28 +41,34 @@ export const PAGE_HTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>teamroom</title>
 <link rel="icon" href="${FAVICON}">
+<link rel="preload" href="/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="top">
-  <p class="brand"><span class="dot" aria-hidden="true"></span>teamroom</p>
+  <p class="brand">teamroom</p>
   <p class="where" id="where">Loading the room…</p>
   <p class="live" id="live"><span class="pulse" aria-hidden="true"></span><span id="updated">Connecting</span></p>
 </header>
 <p class="problem" id="problem" role="status" hidden></p>
 <main>
-  <section class="verdict" id="verdict" aria-live="polite"></section>
-  <div class="columns">
-    <section aria-labelledby="who-title">
-      <h2 id="who-title">Who is working</h2>
-      <ul class="people" id="sessions"></ul>
-    </section>
-    <section aria-labelledby="log-title">
-      <h2 id="log-title">What happened</h2>
+  <section class="screen calm" id="verdict" aria-live="polite"><h1>Reading the room…</h1></section>
+  <section id="overlaps-section" aria-labelledby="overlaps-title" hidden>
+    <h2 id="overlaps-title">Overlaps <small id="overlaps-count"></small></h2>
+    <div class="pairs" id="overlaps"></div>
+  </section>
+  <section aria-labelledby="who-title">
+    <h2 id="who-title">Who is working <small id="who-count"></small></h2>
+    <ul class="roster" id="sessions"></ul>
+  </section>
+  <section aria-labelledby="log-title">
+    <h2 id="log-title">What happened <small>newest first</small></h2>
+    <div class="feed">
       <ol class="log" id="log"></ol>
-    </section>
-  </div>
+      <button class="more-log" id="log-more" type="button" aria-expanded="false" hidden></button>
+    </div>
+  </section>
 </main>
 <footer class="how">
   <details>
@@ -60,148 +83,173 @@ export const PAGE_HTML = `<!DOCTYPE html>
 `;
 
 export const PAGE_STYLES = `
+@font-face { font-family: "Unbounded"; src: url("/fonts/unbounded.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url("/fonts/martian-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
 :root {
-  --paper: #EDF0F3;
-  --surface: #FFFFFF;
-  --ink: #16233A;
-  --muted: #56657A;
-  --rule: #CBD3DD;
-  --working: #1F8A7A;
-  --agent: #5B4BD6;
-  --overlap: #F4C84A;
-  --overlap-ink: #5A4300;
-  --mark-band: var(--overlap);
-  --radius-panel: 10px;
-  --radius-chip: 4px;
-  --words: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --paper: #EBEDF0;
+  --panel: #FFFFFF;
+  --ink: #16181D;
+  --muted: #5B5F68;
+  --line: #D5D8DE;
+  --screen: #262A33;
+  --screen-ink: #F2F0EA;
+  --screen-dim: #9EA4B0;
+  --screen-tile: rgb(255 255 255 / 0.06);
+  --yellow: #FFCF3F;
+  --alert: #E2464E;
+  --alert-on-screen: #FF6B72;
+  --alert-soft: #FDE3E4;
+  --calm: #23876F;
+  --calm-on-screen: #6FD8BE;
+  --calm-soft: #DAF1EB;
+  --radius: 18px;
+  --radius-small: 12px;
+  --display: "Unbounded", ui-sans-serif, system-ui, sans-serif;
+  --words: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --code: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #121A28;
-    --surface: #1A2436;
-    --ink: #E6ECF3;
-    --muted: #9AA8BB;
-    --rule: #2C3A50;
-    --working: #3DBFA9;
-    --agent: #9489F2;
-    --overlap-ink: #2A1F00;
-    --mark-band: color-mix(in srgb, var(--overlap) 40%, var(--paper));
+    --paper: #0F1013;
+    --panel: #181A1F;
+    --ink: #ECECEF;
+    --muted: #9A9EA8;
+    --line: #2A2D35;
+    --screen: #1D2028;
+    --alert: #FF7076;
+    --alert-soft: #3A181B;
+    --calm: #5CC9AE;
+    --calm-soft: #13302A;
   }
 }
 * { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); font-family: var(--words); font-size: 16px; line-height: 1.5; }
-body { margin: 0 auto; max-width: 1120px; padding: 24px 28px 64px; }
-h1, h2, p, ul, ol { margin: 0; }
+html { background: var(--paper); color: var(--ink); font: 400 16px/1.5 var(--words); }
+body { margin: 0 auto; max-width: 1180px; padding: 22px 24px 64px; }
+h1, h2, h3, p, ul, ol { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
-button { font: inherit; }
-:focus-visible { outline: 3px solid var(--overlap); outline-offset: 2px; border-radius: var(--radius-chip); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--calm); outline-offset: 2px; border-radius: 6px; }
+.code { font-family: var(--code); font-size: 0.8em; letter-spacing: -0.01em; }
 
-.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
-.brand { font-weight: 800; letter-spacing: -0.02em; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-.brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--overlap); box-shadow: 0 0 0 3px color-mix(in srgb, var(--overlap) 35%, transparent); }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 18px; }
+.brand { font: 700 19px var(--display); letter-spacing: -0.02em; }
 .where { color: var(--muted); }
-.where strong { color: var(--ink); font-weight: 700; }
+.where strong { color: var(--ink); font-weight: 600; }
 .live { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
-.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
-.live.ok .pulse { background: var(--working); }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.live.ok .pulse { background: var(--calm); }
 @media (prefers-reduced-motion: no-preference) {
   .live.ok .pulse { animation: pulse 2.4s ease-out infinite; }
-  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--working) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--calm) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 }
+.problem { margin-bottom: 16px; padding: 12px 16px; border-radius: var(--radius-small); background: var(--panel); border-left: 4px solid var(--alert); }
 
-.problem { margin-top: 16px; padding: 10px 14px; border-radius: var(--radius-chip); background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--overlap); }
+.screen { background: var(--screen); color: var(--screen-ink); border-radius: var(--radius); padding: 26px 28px 24px; }
+.screen h1 { font: 500 clamp(23px, 2.9vw, 36px)/1.2 var(--display); letter-spacing: -0.03em; max-width: 30ch; text-wrap: balance; }
+.screen h1 em { font-style: normal; color: var(--yellow); }
+.screen h1 em.alert { color: var(--alert-on-screen); }
+.screen h1 em.calm { color: var(--calm-on-screen); }
+.screen h1 .code { font-size: 0.78em; }
+.screen > p { margin-top: 10px; color: var(--screen-dim); font-size: 17px; max-width: 62ch; }
+.screen.calm { padding: 20px 28px; }
+.screen.calm h1 { font-size: clamp(20px, 2.2vw, 26px); }
+.counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.counter { padding: 14px 16px 16px; border-radius: var(--radius-small); background: var(--screen-tile); }
+.counter .num { display: block; font: 800 clamp(60px, 8.5vw, 112px)/0.95 var(--display); letter-spacing: -0.05em; color: transparent;
+  background: radial-gradient(circle, var(--dots, var(--screen-ink)) 44%, transparent 50%) 0 0 / 6px 6px; -webkit-background-clip: text; background-clip: text; }
+.counter.alert { --dots: var(--alert-on-screen); }
+.counter.yellow { --dots: var(--yellow); }
+.counter.zero { --dots: var(--screen-dim); }
+.counter .label { display: block; margin-top: 8px; color: var(--screen-dim); font-size: 14px; }
 
-.verdict { padding: 52px 0 44px; }
-.verdict h1 { max-width: 26ch; font-size: clamp(30px, 4.4vw, 50px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.06; text-wrap: balance; }
-.verdict h1 .file { font-family: var(--code); font-size: 0.8em; font-weight: 700; letter-spacing: -0.02em; }
-.verdict > p { margin-top: 16px; color: var(--muted); font-size: 18px; max-width: 58ch; }
-mark { color: inherit; background: linear-gradient(transparent 60%, var(--mark-band) 60%, var(--mark-band) 92%, transparent 92%) no-repeat; background-size: 100% 100%; }
-mark.coming { background: none; text-decoration: underline 0.14em dashed var(--overlap); text-underline-offset: 0.16em; }
-@media (prefers-reduced-motion: no-preference) {
-  mark.arrive { animation: band 700ms cubic-bezier(.2,.7,.2,1) both; }
-  @keyframes band { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
-}
+h2 { font: 600 17px var(--display); letter-spacing: -0.02em; margin: 34px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+h2 small { font: 400 14px var(--words); color: var(--muted); letter-spacing: 0; }
 
-.meets { margin-top: 34px; display: grid; gap: 22px; max-width: 940px; }
-.meet { position: relative; display: grid; gap: 16px; align-items: stretch; }
-.meet.two { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-.meet.two .shared-file { align-self: center; }
-.meet.two::before { content: ""; position: absolute; left: 12%; right: 12%; top: 50%; border-top: 2px solid var(--overlap); }
-.meet.two.coming::before { border-top-style: dashed; }
-.meet.many { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.meet.many .shared-file { grid-column: 1 / -1; justify-self: start; }
-.shared-file .dir { opacity: 0.7; font-weight: 500; }
-.shared-file { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; font-family: var(--code); font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-chip); background: var(--overlap); color: var(--overlap-ink); }
-.coming .shared-file { background: var(--surface); color: var(--ink); border: 2px dashed var(--overlap); }
-.touch { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); padding: 14px 16px; }
-.touch .head { display: flex; align-items: center; gap: 10px; }
-.touch .name { font-weight: 700; font-size: 17px; }
-.touch .role { color: var(--muted); font-size: 14px; }
-.touch .text { margin-top: 10px; }
+.badge { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: #fff; font: 700 11px var(--display); background: var(--muted); }
+.chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--code); padding: 2px 9px; border-radius: 999px; background: var(--paper); color: var(--ink); }
+.chip .dir { color: var(--muted); }
+.chip.shared { background: var(--alert-soft); }
+.chip.planned { background: var(--calm-soft); }
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.more { font-size: 13px; color: var(--muted); align-self: center; }
+.more-files { margin-top: 14px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 
-.columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 44px; padding-top: 32px; border-top: 1px solid var(--rule); }
-.columns h2 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.pairs { display: grid; gap: 16px; }
+.pair { background: var(--panel); border-radius: var(--radius); overflow: hidden; border-top: 5px solid var(--alert); }
+.pair.own { border-top-color: var(--muted); }
+.pair.coming { border-top-color: var(--calm); }
+.pair header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 14px 18px 4px; }
+.pair h3 { font: 600 15.5px var(--display); letter-spacing: -0.02em; }
+.pair header .files { margin-top: 0; }
+.pair.own .chip { background: var(--paper); }
+.pair.coming .chip { background: var(--calm-soft); }
+.sides { display: grid; }
+.sides.two { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); }
+.sides.many { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.join { display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+.side { padding: 12px 18px 16px; min-width: 0; }
+.side .who { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.side .name { font-weight: 600; }
+.side .meta { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.side .text { margin-top: 10px; }
+.side .text.no-plan { color: var(--muted); }
+.pair footer { padding: 4px 18px 14px; color: var(--muted); font-size: 14px; }
 
-.avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--ink); color: var(--paper); }
-.avatar.small { width: 26px; height: 26px; font-size: 12px; }
-
-.people { display: grid; gap: 12px; }
-.person { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-panel); padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; }
-.person.waiting { border-color: var(--overlap); box-shadow: inset 3px 0 0 var(--overlap); }
-.person.quiet { border-style: dashed; }
-.person .avatar { grid-row: span 2; align-self: start; }
-.person .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.person .name { font-weight: 700; font-size: 17px; }
-.person .place { color: var(--muted); font-size: 14px; }
-.status { margin-left: auto; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--rule); }
-.status.on::before { background: var(--working); border-color: var(--working); }
-.status.wait::before { background: var(--overlap); border-color: var(--overlap); }
-.person .meta { color: var(--muted); font-size: 14px; }
-.person .meta .branch { font-family: var(--code); font-size: 13px; }
-.person .body { grid-column: 1 / -1; margin-top: 10px; }
-.agent { color: var(--agent); font-weight: 600; }
+.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.row { background: var(--panel); border-radius: 14px; padding: 13px 15px; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-content: start; gap: 2px 10px; border: 1.5px solid transparent; }
+.row .badge { grid-row: span 2; }
+.row.hit { border-color: var(--alert); }
+.row.waiting { border-color: var(--calm); }
+.row.quiet { background: transparent; border: 1.5px dashed var(--line); }
+.row .head { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; min-width: 0; }
+.row .name { font-weight: 600; }
+.row .head .code { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.row .meta { color: var(--muted); font-size: 13px; }
+.row .body { grid-column: 1 / -1; margin-top: 8px; font-size: 15px; }
+.status { display: inline-flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.status.on::before { background: var(--calm); }
+.status.wait::before { background: var(--yellow); }
 
 .clamp { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .clamp.two { -webkit-line-clamp: 2; }
 .clamp.open { display: block; }
-.toggle { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--agent); font-size: 14px; font-weight: 600; cursor: pointer; }
+.toggle { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--calm); font-size: 14px; font-weight: 600; cursor: pointer; }
+.none { color: var(--muted); border: 1.5px dashed var(--line); border-radius: 14px; padding: 18px; }
 
-.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.chip { font-family: var(--code); font-size: 12.5px; padding: 2px 8px; border-radius: var(--radius-chip); border: 1px solid var(--rule); background: var(--paper); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip .dir { color: var(--muted); }
-.chip.shared { background: var(--overlap); border-color: var(--overlap); color: var(--overlap-ink); }
-.chip.shared .dir { color: inherit; opacity: 0.75; }
-.chip.planned { border-style: dashed; border-color: var(--overlap); }
-.more { font-size: 13px; color: var(--muted); align-self: center; }
-.more-files { margin-top: 18px; font-size: 14px; color: var(--muted); max-width: 68ch; overflow-wrap: anywhere; }
-.none { color: var(--muted); background: var(--surface); border: 1px dashed var(--rule); border-radius: var(--radius-panel); padding: 18px; }
-
-.log li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 2px 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
-.log li:first-child { border-top: 0; padding-top: 0; }
-.log .when { color: var(--muted); font-size: 13px; padding-top: 2px; }
-.log .what { overflow-wrap: anywhere; }
-.log .what strong { font-weight: 700; }
-.log .with { color: var(--muted); font-size: 14px; }
-.log .quote { margin-top: 4px; color: var(--muted); }
+.feed { background: var(--panel); border-radius: 14px; overflow: hidden; }
+.log li { display: grid; grid-template-columns: 70px 26px minmax(0, 1fr); gap: 10px; align-items: start; padding: 11px 16px; border-top: 1px solid var(--line); }
+.log li:first-child { border-top: 0; }
+.log .when { color: var(--muted); font-size: 13px; padding-top: 3px; }
+.log .what { overflow-wrap: anywhere; min-width: 0; }
+.log .what strong { font-weight: 600; }
+.log .with, .log .times { color: var(--muted); font-size: 14px; }
+.log .times { margin-left: 6px; }
+.log .quote { margin-top: 2px; color: var(--muted); font-size: 15px; }
 .log .files { margin-top: 6px; }
-.log .times { color: var(--muted); font-size: 13px; margin-left: 6px; }
-.log .empty { display: block; color: var(--muted); border: 0; }
+.log .empty { display: block; color: var(--muted); }
+.more-log { display: block; width: 100%; padding: 11px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.more-log:hover { color: var(--ink); }
 
-.how { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--rule); color: var(--muted); max-width: 68ch; }
-.how summary { cursor: pointer; font-weight: 700; color: var(--ink); font-size: 15px; }
+.how { margin-top: 48px; color: var(--muted); max-width: 68ch; }
+.how summary { cursor: pointer; font: 600 15px var(--display); letter-spacing: -0.01em; color: var(--ink); }
 .how p { margin-top: 8px; }
 
-@media (max-width: 760px) {
-  body { padding: 18px 16px 48px; }
-  .columns { grid-template-columns: 1fr; }
-  .meet.two { grid-template-columns: 1fr; justify-items: stretch; }
-  .meet.two .shared-file { justify-self: center; }
-  .meet.two::before { left: 50%; right: auto; top: 10%; bottom: 10%; border-top: 0; border-left: 2px solid var(--overlap); }
-  .meet.two.coming::before { border-left-style: dashed; }
+@media (max-width: 720px) {
+  body { padding: 14px 12px 48px; }
   .live { margin-left: 0; width: 100%; }
+  .screen { padding: 20px 16px 16px; }
+  .screen.calm { padding: 16px; }
+  .counters { gap: 8px; }
+  .counter { padding: 10px; }
+  .counter .label { font-size: 13px; }
+  .sides.two { grid-template-columns: minmax(0, 1fr); }
+  .join { height: 8px; overflow: hidden; color: transparent; }
+  .log li { grid-template-columns: 26px minmax(0, 1fr); }
+  .log .when { grid-column: 2; grid-row: 2; padding: 0; }
 }
 `;
 
@@ -210,10 +258,14 @@ export const PAGE_SCRIPT = `"use strict";
   var POLL_MS = 3000;
   var MAX_BACKOFF_MS = 30000;
   var REQUEST_TIMEOUT_MS = 10000;
-  var FILES_SHOWN = 6;
+  var FILES_SHOWN = 4;
   var LOG_FILES_SHOWN = 3;
-  var SHARED_FILES_SHOWN = 4;
+  var PAIR_FILES_SHOWN = 4;
+  var PAIRS_SHOWN = 6;
+  var LOG_SHOWN = 5;
   var DIRS_KEPT = 2;
+  // Badge colours for people, picked by name so each person keeps theirs. All carry white text.
+  var PERSON_COLORS = ["#C2410C", "#0F766E", "#7C3AED", "#B45309", "#2563EB", "#BE185D", "#15803D", "#475569"];
 
   // A view link carries the room and a read-only key after the #, which the browser never sends to the server.
   var linkParams = new URLSearchParams(location.hash.slice(1));
@@ -227,8 +279,8 @@ export const PAGE_SCRIPT = `"use strict";
   var polling = false;
   var lastData = null;
   var lastVerdict = "";
-  var hadCollisions = false;
   var opened = {};
+  var logOpen = false;
 
   function el(tag, className, children) {
     var node = document.createElement(tag);
@@ -243,8 +295,12 @@ export const PAGE_SCRIPT = `"use strict";
     return node;
   }
 
-  function plural(count, word) {
-    return count + " " + word + (count === 1 ? "" : "s");
+  function plural(count, word, many) {
+    return count + " " + (count === 1 ? word : many || word + "s");
+  }
+
+  function unique(items) {
+    return items.filter(function (item, index) { return items.indexOf(item) === index; });
   }
 
   function ago(iso, now) {
@@ -269,13 +325,12 @@ export const PAGE_SCRIPT = `"use strict";
     return member === data.me ? "You" : member;
   }
 
-  function initial(name) {
-    var letter = (name || "?").trim().charAt(0);
-    return letter ? letter.toUpperCase() : "?";
-  }
-
-  function avatar(name, small) {
-    var node = el("span", "avatar" + (small ? " small" : ""), initial(name));
+  function badge(member) {
+    var letter = (member || "?").trim().charAt(0).toUpperCase() || "?";
+    var hash = 0;
+    for (var index = 0; index < member.length; index++) hash = (hash * 31 + member.charCodeAt(index)) >>> 0;
+    var node = el("span", "badge", letter);
+    node.style.background = PERSON_COLORS[hash % PERSON_COLORS.length];
     node.setAttribute("aria-hidden", "true");
     return node;
   }
@@ -295,19 +350,19 @@ export const PAGE_SCRIPT = `"use strict";
   }
 
   // The last folders and the file name: enough to recognise a file, short enough for one line.
-  function fileChip(path, className) {
+  function fileChip(path, className, short) {
     var parts = path.split("/");
     var base = parts.pop();
-    var dirs = parts.slice(-DIRS_KEPT);
+    var dirs = short ? [] : parts.slice(-DIRS_KEPT);
     var prefix = dirs.length ? (parts.length > DIRS_KEPT ? "…/" : "") + dirs.join("/") + "/" : "";
     var chip = el("span", "chip" + (className ? " " + className : ""), [prefix ? el("span", "dir", prefix) : null, base]);
     chip.setAttribute("title", path);
     return chip;
   }
 
-  function fileList(paths, limit, classFor) {
-    var shown = paths.slice(0, limit).map(function (path) { return fileChip(path, classFor ? classFor(path) : ""); });
-    if (paths.length > limit) shown.push(el("span", "more", "and " + (paths.length - limit) + " more"));
+  function fileList(paths, limit, classFor, short) {
+    var shown = paths.slice(0, limit).map(function (path) { return fileChip(path, classFor ? classFor(path) : "", short); });
+    if (paths.length > limit) shown.push(el("span", "more", "+" + (paths.length - limit) + " more"));
     return el("div", "files", shown);
   }
 
@@ -331,17 +386,11 @@ export const PAGE_SCRIPT = `"use strict";
     return wrap;
   }
 
-  function sharedChip(path) {
-    var chip = fileChip(path);
-    chip.className = "shared-file";
-    return chip;
-  }
-
   function renderTop(data) {
     var where = document.getElementById("where");
     var scope = data.room.mode === "local"
       ? "only on this computer"
-      : "shared with " + (data.room.people === 1 ? "1 person" : data.room.people + " people");
+      : "shared with " + plural(data.room.people, "person", "people");
     where.replaceChildren(el("strong", "", data.room.name), ", " + scope);
   }
 
@@ -349,25 +398,54 @@ export const PAGE_SCRIPT = `"use strict";
     return personName(data, session.member) + (session.place ? " in " + session.place : "");
   }
 
-  function touchCard(data, session, role) {
-    return el("div", "touch", [
-      el("div", "head", [avatar(session.member), el("div", "", [
-        el("p", "name", sessionName(data, session)),
-        el("p", "role", [role, session.agent ? el("span", "agent", ", with " + session.agent) : null])
-      ])]),
-      el("div", "text", clamped("touch:" + session.key, session.plan || session.doing))
-    ]);
+  // The same name in the middle of a sentence: "which you are changing".
+  function midSentence(name) {
+    return name.indexOf("You") === 0 ? "you" + name.slice(3) : name;
   }
 
-  function verdictMessage(data, byKey) {
-    var collisions = sortedCollisions(data, byKey);
-    var coming = data.plannedFiles || [];
+  // Sessions changing the same files, one group per set of sessions: two people sharing
+  // three files are one conversation, not three. Groups between people come first.
+  function overlapGroups(data, byKey) {
+    var groups = {};
+    var list = [];
+    data.sharedFiles.forEach(function (file) {
+      var keys = file.sessionKeys.filter(function (key) { return byKey[key]; }).sort();
+      if (keys.length < 2) return;
+      var id = keys.join("|");
+      if (!groups[id]) {
+        groups[id] = { id: id, files: [], sessions: keys.map(function (key) { return byKey[key]; }) };
+        list.push(groups[id]);
+      }
+      groups[id].files.push(file.path);
+    });
+    list.forEach(function (group) {
+      group.sessions.sort(function (first, second) { return Number(second.isMine) - Number(first.isMine); });
+      group.people = unique(group.sessions.map(function (session) { return session.member; }));
+      group.betweenPeople = group.people.length > 1;
+      group.mine = group.people.indexOf(data.me) !== -1;
+    });
+    return list.sort(function (first, second) {
+      return Number(second.betweenPeople) - Number(first.betweenPeople)
+        || Number(second.mine) - Number(first.mine)
+        || second.files.length - first.files.length
+        || (first.id < second.id ? -1 : 1);
+    });
+  }
+
+  function filesIn(groups) {
+    return unique([].concat.apply([], groups.map(function (group) { return group.files; })));
+  }
+
+  function verdictMessage(data, byKey, groups) {
     var names = function (keys) {
       return joinNames(keys.map(function (key) { return byKey[key] ? sessionName(data, byKey[key]) : "someone"; }));
     };
+    var people = groups.filter(function (group) { return group.betweenPeople; });
+    var coming = data.plannedFiles || [];
 
     if (data.sessions.length === 0) {
       return {
+        calm: true,
         heading: ["Nobody is working right now."],
         detail: hosted
           ? "This page fills in as soon as someone starts, and it refreshes on its own."
@@ -375,137 +453,172 @@ export const PAGE_SCRIPT = `"use strict";
       };
     }
 
-    if (collisions.length > 0) {
-      var first = collisions[0];
-      var allMine = collisions.every(function (file) {
-        return file.sessionKeys.every(function (key) { return byKey[key] && byKey[key].isMine; });
-      });
-      var betweenPeople = collisions.filter(function (file) { return isBetweenPeople(file, byKey); }).length;
-      var detail = allMine
-        ? "These are all your own folders. Let one finish before the other continues, or they will clash when you merge."
-        : betweenPeople === 0
-          ? (collisions.length === 1 ? "It is" : "Each one is") + " one person in several of their own folders. Let one finish before the other continues."
-          : betweenPeople < collisions.length
-            ? "Agree on who goes first where two people meet; the rest are one person in their own folders. What each one is doing is below."
-            : "Agree on who goes first before everyone continues. What each one is doing is below.";
+    if (people.length > 0) {
+      var mine = people.filter(function (group) { return group.mine; });
+      if (mine.length > 0) {
+        var others = unique([].concat.apply([], mine.map(function (group) { return group.people; })))
+          .filter(function (member) { return member !== data.me; });
+        return {
+          heading: ["You need a word with ", { em: joinNames(others), tone: "alert" }, "."],
+          detail: "You and " + joinNames(others) + " are changing the same " + plural(filesIn(mine).length, "file") + ". Agree on who goes first."
+        };
+      }
+      var first = people[0];
+      var who = joinNames(first.people.map(function (member) { return personName(data, member); }));
       return {
-        collision: true,
-        heading: collisions.length === 1
-          ? [{ mark: baseName(first.path), title: first.path, file: true }, " is being changed by " + names(first.sessionKeys) + "."]
-          : [{ mark: plural(collisions.length, "file") }, " are being changed in more than one place."],
-        detail: detail
+        heading: [{ em: who, tone: "alert" }, " are changing the same " + plural(first.files.length, "file") + "."],
+        detail: people.length > 1
+          ? "Agree on who goes first. " + plural(people.length - 1, "more overlap") + " between people below."
+          : "Agree on who goes first before both continue."
       };
     }
 
     if (coming.length > 0) {
       var next = coming[0];
-      var heading = coming.length > 1
-        ? [{ mark: plural(coming.length, "file"), coming: true }, " are about to be changed in two places."]
-        : next.changingBy.length > 0
-          ? [names(next.plannedBy) + " " + verb(names(next.plannedBy), "wants", "want") + " to change ", { mark: baseName(next.path), title: next.path, file: true, coming: true }, ", which " + names(next.changingBy) + " " + verb(names(next.changingBy), "is", "are") + " changing now."]
-          : [names(next.plannedBy) + " both plan to change ", { mark: baseName(next.path), title: next.path, file: true, coming: true }, "."];
+      var planners = names(next.plannedBy);
       return {
-        coming: true,
-        heading: heading,
+        heading: next.changingBy.length > 0
+          ? [{ em: planners }, " " + verb(planners, "wants", "want") + " to change ", { em: baseName(next.path), code: true, title: next.path }, ", which " + midSentence(names(next.changingBy)) + " " + verb(names(next.changingBy), "is", "are") + " changing now."]
+          : [{ em: planners }, " both plan to change ", { em: baseName(next.path), code: true, title: next.path }, "."],
         detail: "Caught before both edited it, so nothing clashes yet. Agree on who goes first."
       };
     }
 
+    if (groups.length > 0) {
+      var owner = groups[0].people[0];
+      return {
+        heading: owner === data.me
+          ? ["Only ", { em: "your own folders" }, " share " + plural(filesIn(groups).length, "file") + "."]
+          : [{ em: owner + "'s own folders" }, " share " + plural(filesIn(groups).length, "file") + "."],
+        detail: "Nobody else to talk to. Let one finish before the other continues, or they will clash when you merge."
+      };
+    }
+
     var fileCount = data.sessions.reduce(function (total, session) { return total + session.files.length; }, 0);
-    var activePeople = [];
-    data.sessions.forEach(function (session) {
-      if (session.active && activePeople.indexOf(session.member) === -1) activePeople.push(session.member);
-    });
+    var activePeople = unique(data.sessions.filter(function (session) { return session.active; }).map(function (session) { return session.member; }));
     var inProgress = fileCount > 0 ? plural(fileCount, "file") + " in progress" : "No files in progress";
     if (activePeople.length === 0) {
-      return { heading: ["Nobody is working right now."], detail: inProgress + ". This page refreshes on its own." };
+      return { calm: true, heading: ["Nobody is working right now."], detail: inProgress + ". This page refreshes on its own." };
     }
     if (activePeople.length === 1) {
       var only = personName(data, activePeople[0]);
       return {
-        heading: [only === "You" ? "Only you are working right now." : "Only " + only + " is working right now."],
+        calm: true,
+        heading: [{ em: "All clear.", tone: "calm" }, only === "You" ? " Only you are working right now." : " Only " + only + " is working right now."],
         detail: inProgress + "."
       };
     }
     return {
-      heading: ["Everyone is on different files."],
-      detail: plural(activePeople.length, "person").replace("persons", "people") + " working, " + inProgress.charAt(0).toLowerCase() + inProgress.slice(1) + ", none of them shared."
+      calm: true,
+      heading: [{ em: "All clear.", tone: "calm" }, " Everyone is on different files."],
+      detail: plural(activePeople.length, "person", "people") + " working, " + inProgress.charAt(0).toLowerCase() + inProgress.slice(1) + ", none of them shared."
     };
   }
 
-  function isBetweenPeople(file, byKey) {
-    var members = {};
-    file.sessionKeys.forEach(function (key) { members[byKey[key] ? byKey[key].member : key] = true; });
-    return Object.keys(members).length > 1;
+  function counter(count, one, many, tone) {
+    return el("div", "counter " + (count === 0 ? "zero" : tone), [
+      el("span", "num", String(count)),
+      el("span", "label", count === 1 ? one : many)
+    ]);
   }
 
-  /** Files two people are changing come first: they need a conversation, one person's folders do not. */
-  function sortedCollisions(data, byKey) {
-    return data.sharedFiles.slice().sort(function (first, second) {
-      return Number(isBetweenPeople(second, byKey)) - Number(isBetweenPeople(first, byKey));
-    });
+  function side(data, session, role) {
+    var now = Date.now();
+    return el("div", "side", [
+      el("p", "who", [badge(session.member), el("span", "name", sessionName(data, session)), session.branch ? el("span", "code", session.branch) : null]),
+      el("p", "meta", [role ? role + ", " : "", (session.agent || "no agent") + ", " + (session.active ? "working now" : "quiet, " + ago(session.lastSeen, now))]),
+      session.plan
+        ? el("div", "text", clamped("side:" + session.key, session.plan))
+        : el("div", "text no-plan", clamped("side:" + session.key, "No plan shared. " + session.doing))
+    ]);
   }
 
-  function moreLine(files, shown, kind) {
-    var hidden = files.slice(shown);
-    if (hidden.length === 0) return null;
-    var listed = hidden.map(function (file) { return baseName(file.path); }).join(", ");
-    return el("p", "more-files", "And " + plural(hidden.length, "more file") + " " + kind + ": " + listed + ".");
+  function sides(data, sessions, roleFor, joiner) {
+    var cards = sessions.map(function (session) { return side(data, session, roleFor ? roleFor(session) : ""); });
+    if (cards.length !== 2) return el("div", "sides many", cards);
+    var join = el("span", "join", joiner);
+    join.setAttribute("aria-hidden", "true");
+    return el("div", "sides two", [cards[0], join, cards[1]]);
+  }
+
+  function pairCard(data, group) {
+    var count = plural(group.files.length, "file");
+    var title = group.betweenPeople
+      ? joinNames(group.people.map(function (member) { return personName(data, member); })) + ", " + count
+      : (group.people[0] === data.me ? "Your own folders" : group.people[0] + "'s own folders") + ", " + count;
+    return el("article", "pair" + (group.betweenPeople ? "" : " own"), [
+      el("header", "", [el("h3", "", title), fileList(group.files, PAIR_FILES_SHOWN, null, true)]),
+      sides(data, group.sessions, null, "&"),
+      el("footer", "", group.betweenPeople
+        ? "Agree on who goes first, then the other rebases."
+        : "Nobody else to talk to. Let one finish before the other continues.")
+    ]);
+  }
+
+  function comingCard(data, byKey, file) {
+    var planners = file.plannedBy.map(function (key) { return byKey[key]; }).filter(Boolean);
+    var changers = file.changingBy.map(function (key) { return byKey[key]; }).filter(Boolean);
+    var plannerNames = joinNames(planners.map(function (session) { return sessionName(data, session); }));
+    var changerNames = joinNames(changers.map(function (session) { return sessionName(data, session); }));
+    var title = changers.length > 0
+      ? plannerNames + " " + verb(plannerNames, "wants", "want") + " a file " + midSentence(changerNames) + " " + verb(changerNames, "is", "are") + " changing"
+      : plannerNames + " both plan to change it";
+    return el("article", "pair coming", [
+      el("header", "", [el("h3", "", title), fileList([file.path], 1, function () { return "planned"; }, true)]),
+      sides(data, planners.concat(changers), function (session) {
+        return file.changingBy.indexOf(session.key) !== -1 ? "Changing it" : "Wants to change it";
+      }, "→"),
+      el("footer", "", "Nothing clashes yet. A word now saves a merge later.")
+    ]);
   }
 
   function renderVerdict(data) {
     var byKey = {};
     data.sessions.forEach(function (session) { byKey[session.key] = session; });
-    var signature = JSON.stringify([data.sessions.map(function (session) {
+    var signature = JSON.stringify([data.me, data.sessions.map(function (session) {
       return [session.key, session.doing, session.plan, session.agent, session.files.length, session.active];
-    }), data.sharedFiles, data.plannedFiles]);
+    }), data.sharedFiles, data.plannedFiles, Math.floor(Date.now() / 60000)]);
     if (signature === lastVerdict) return;
     lastVerdict = signature;
 
-    var message = verdictMessage(data, byKey);
-    var arriving = !!message.collision && !hadCollisions;
-    hadCollisions = !!message.collision;
-
+    var groups = overlapGroups(data, byKey);
+    var coming = data.plannedFiles || [];
+    var message = verdictMessage(data, byKey, groups);
     var heading = el("h1", "", message.heading.map(function (part) {
       if (typeof part === "string") return part;
-      var label = part.file ? el("span", "file", part.mark) : part.mark;
-      var marked = el("mark", (part.coming ? "coming" : "") + (arriving ? " arrive" : ""), label);
-      if (part.title) marked.setAttribute("title", part.title);
-      return marked;
+      var mark = el("em", part.tone || "", part.code ? el("span", "code", part.em) : part.em);
+      if (part.title) mark.setAttribute("title", part.title);
+      return mark;
     }));
+    var screen = document.getElementById("verdict");
+    screen.className = "screen" + (message.calm ? " calm" : "");
+    var working = data.sessions.filter(function (session) { return session.active; }).length;
     var parts = [heading, el("p", "", message.detail)];
+    if (!message.calm) parts.push(el("div", "counters", [
+      counter(data.sharedFiles.length, "file changed in two places", "files changed in two places",
+        groups.some(function (group) { return group.betweenPeople; }) ? "alert" : ""),
+      counter(coming.length, "file about to overlap", "files about to overlap", "yellow"),
+      counter(working, "session working now", "sessions working now", "")
+    ]));
+    screen.replaceChildren.apply(screen, parts);
 
-    if (message.collision) {
-      var collisions = sortedCollisions(data, byKey);
-      parts.push(el("div", "meets", collisions.slice(0, SHARED_FILES_SHOWN).map(function (file) {
-        var touching = file.sessionKeys.map(function (key) { return byKey[key]; }).filter(Boolean);
-        var chip = sharedChip(file.path);
-        var cards = touching.map(function (session) { return touchCard(data, session, "Changing it"); });
-        return touching.length === 2
-          ? el("div", "meet two", [cards[0], chip, cards[1]])
-          : el("div", "meet many", [chip].concat(cards));
-      })));
-      var moreShared = moreLine(collisions, SHARED_FILES_SHOWN, "in more than one place");
-      if (moreShared) parts.push(moreShared);
-    } else if (message.coming) {
-      parts.push(el("div", "meets", data.plannedFiles.slice(0, SHARED_FILES_SHOWN).map(function (file) {
-        var cards = file.changingBy.map(function (key) { return byKey[key] && touchCard(data, byKey[key], "Changing it"); })
-          .concat(file.plannedBy.map(function (key) { return byKey[key] && touchCard(data, byKey[key], "Wants to change it"); }))
-          .filter(Boolean);
-        var chip = sharedChip(file.path);
-        return cards.length === 2
-          ? el("div", "meet two coming", [cards[0], chip, cards[1]])
-          : el("div", "meet many coming", [chip].concat(cards));
-      })));
-      var moreComing = moreLine(data.plannedFiles, SHARED_FILES_SHOWN, "about to be changed in two places");
-      if (moreComing) parts.push(moreComing);
+    var cards = groups.slice(0, PAIRS_SHOWN).map(function (group) { return pairCard(data, group); })
+      .concat(coming.slice(0, PAIRS_SHOWN).map(function (file) { return comingCard(data, byKey, file); }));
+    var hiddenGroups = groups.slice(PAIRS_SHOWN);
+    if (hiddenGroups.length > 0) {
+      var listed = filesIn(hiddenGroups).map(baseName).join(", ");
+      cards.push(el("p", "more-files", "And " + plural(hiddenGroups.length, "more overlap") + ", in " + listed + "."));
     }
-    document.getElementById("verdict").replaceChildren.apply(document.getElementById("verdict"), parts);
+    document.getElementById("overlaps-section").hidden = cards.length === 0;
+    document.getElementById("overlaps-count").textContent = cards.length > 1 ? "one card per set of people" : "";
+    var overlaps = document.getElementById("overlaps");
+    overlaps.replaceChildren.apply(overlaps, cards);
   }
 
   function renderSessions(data, now) {
     var list = document.getElementById("sessions");
     var notStarted = data.notStarted || [];
+    document.getElementById("who-count").textContent = data.sessions.length > 0 ? plural(data.sessions.length, "session") : "";
     if (data.sessions.length === 0 && notStarted.length === 0) {
       list.replaceChildren(el("li", "none", hosted
         ? "No one has worked here in the last 3 days. People show up as soon as they start."
@@ -518,6 +631,12 @@ export const PAGE_SCRIPT = `"use strict";
     });
     var planned = {};
     (data.plannedFiles || []).forEach(function (file) { planned[file.path] = true; });
+    var byKey = {};
+    data.sessions.forEach(function (session) { byKey[session.key] = session; });
+    var withPeople = {};
+    overlapGroups(data, byKey).forEach(function (group) {
+      if (group.betweenPeople) group.sessions.forEach(function (session) { withPeople[session.key] = true; });
+    });
 
     var cards = data.sessions.map(function (session) {
       var status = waiting[session.key]
@@ -526,22 +645,22 @@ export const PAGE_SCRIPT = `"use strict";
       var filePaths = session.files.map(function (file) { return file.path; });
       var shared = {};
       session.files.forEach(function (file) { if (file.shared) shared[file.path] = true; });
+      var sharedFirst = filePaths.slice().sort(function (first, second) { return Number(!!shared[second]) - Number(!!shared[first]); });
       var wanted = session.plannedFiles.filter(function (path) { return filePaths.indexOf(path) === -1; });
 
-      return el("li", "person" + (waiting[session.key] ? " waiting" : ""), [
-        avatar(session.member),
+      return el("li", "row" + (withPeople[session.key] ? " hit" : waiting[session.key] ? " waiting" : ""), [
+        badge(session.member),
         el("p", "head", [
           el("span", "name", personName(data, session.member)),
-          session.place ? el("span", "place", "in " + session.place + (session.isHere ? ", this folder" : "")) : null,
-          status
+          el("span", "code", session.branch || session.label)
         ]),
         el("p", "meta", [
-          session.agent ? el("span", "agent", session.agent) : "No agent",
-          session.branch ? [" on ", el("span", "branch", session.branch)] : null
+          status,
+          ", " + (session.agent || "no agent") + (session.place ? " in " + session.place + (session.isHere ? ", this folder" : "") : "")
         ]),
         el("div", "body", [
-          clamped("person:" + session.key, session.plan || session.doing),
-          filePaths.length > 0 ? fileList(filePaths, FILES_SHOWN, function (path) {
+          clamped("person:" + session.key, session.plan || session.doing, "two"),
+          filePaths.length > 0 ? fileList(sharedFirst, FILES_SHOWN, function (path) {
             return shared[path] ? "shared" : planned[path] ? "planned" : "";
           }) : null,
           wanted.length > 0 && waiting[session.key] ? fileList(wanted, FILES_SHOWN, function () { return "planned"; }) : null
@@ -555,13 +674,11 @@ export const PAGE_SCRIPT = `"use strict";
 
   function quietCard(data, quiet, now) {
     var you = quiet.member === data.me;
-    return el("li", "person quiet", [
-      avatar(quiet.member),
-      el("p", "head", [
-        el("span", "name", personName(data, quiet.member)),
-        el("span", "status", "Joined " + ago(quiet.joinedAt, now))
-      ]),
-      el("p", "meta", you
+    return el("li", "row quiet", [
+      badge(quiet.member),
+      el("p", "head", el("span", "name", personName(data, quiet.member))),
+      el("p", "meta", "Joined " + ago(quiet.joinedAt, now)),
+      el("p", "body", you
         ? "Nothing shared yet. You show up here once you change a file or share a plan."
         : "Nothing shared yet. They show up here once they change a file or share a plan.")
     ]);
@@ -587,16 +704,22 @@ export const PAGE_SCRIPT = `"use strict";
     var when = el("time", "when", shortAgo(entry.at, now));
     when.setAttribute("datetime", entry.at);
     when.setAttribute("title", ago(entry.at, now));
-    return el("li", entry.kind, [when, el("div", "what", what)]);
+    return el("li", entry.kind, [when, badge(entry.member), el("div", "what", what)]);
   }
 
   function renderLog(data, now) {
     var log = document.getElementById("log");
+    var more = document.getElementById("log-more");
     if (data.recent.length === 0) {
       log.replaceChildren(el("li", "empty", "Nothing yet."));
+      more.hidden = true;
       return;
     }
-    log.replaceChildren.apply(log, data.recent.map(function (entry) { return logLine(data, entry, now); }));
+    var shown = logOpen ? data.recent : data.recent.slice(0, LOG_SHOWN);
+    log.replaceChildren.apply(log, shown.map(function (entry) { return logLine(data, entry, now); }));
+    more.hidden = data.recent.length <= LOG_SHOWN;
+    more.textContent = logOpen ? "Show less" : "Show " + (data.recent.length - LOG_SHOWN) + " more";
+    more.setAttribute("aria-expanded", logOpen ? "true" : "false");
   }
 
   // Rebuilding a list only when what it shows changed keeps clicks, focus and text selection intact between refreshes.
@@ -607,7 +730,7 @@ export const PAGE_SCRIPT = `"use strict";
     var now = Date.now();
     renderTop(data);
     renderVerdict(data);
-    var lists = JSON.stringify([data.me, data.sessions, data.plannedFiles, data.recent, Math.floor(now / MINUTE_MS)]);
+    var lists = JSON.stringify([data.me, data.sessions, data.plannedFiles, data.recent, logOpen, Math.floor(now / MINUTE_MS)]);
     if (lists === lastLists) return;
     lastLists = lists;
     renderSessions(data, now);
@@ -705,6 +828,10 @@ export const PAGE_SCRIPT = `"use strict";
     poll();
   }
 
+  document.getElementById("log-more").addEventListener("click", function () {
+    logOpen = !logOpen;
+    if (lastData) render(lastData);
+  });
   if (hosted) {
     document.getElementById("closing").textContent = "This page updates on its own. It can only look: nothing you do here changes the room.";
   }

@@ -12,7 +12,7 @@ interface FakePage {
 }
 
 function fakeElement(): Record<string, unknown> {
-  return { textContent: "", hidden: false, classList: { toggle: () => undefined } };
+  return { textContent: "", hidden: false, classList: { toggle: () => undefined }, addEventListener: () => undefined };
 }
 
 /** Runs the view page script against a tiny fake DOM. Every request fails, which keeps the page on its retry path. */

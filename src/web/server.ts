@@ -3,7 +3,7 @@ import { type ServerType, serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { describeError } from "../client/errors.js";
 import type { Workspace } from "../client/workspace.js";
-import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES } from "./page.js";
+import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES, pageFontResponse } from "./page.js";
 import { buildWebDashboard, type WebDashboard } from "./payload.js";
 
 export const DEFAULT_UI_PORT = 4747;
@@ -46,12 +46,17 @@ export function createUiApp(load: LoadDashboard): Hono {
       );
     }
     await next();
-    for (const [name, value] of Object.entries(PAGE_SECURITY_HEADERS)) context.res.headers.set(name, value);
+    for (const [name, value] of Object.entries(PAGE_SECURITY_HEADERS)) {
+      // Fonts set their own caching; everything else is never cached.
+      if (name === "Cache-Control" && context.res.headers.has(name)) continue;
+      context.res.headers.set(name, value);
+    }
   });
 
   app.get("/", (context) => context.html(PAGE_HTML));
   app.get("/app.css", (context) => context.body(PAGE_STYLES, 200, { "Content-Type": "text/css; charset=utf-8" }));
   app.get("/app.js", (context) => context.body(PAGE_SCRIPT, 200, { "Content-Type": "text/javascript; charset=utf-8" }));
+  app.get("/fonts/:file", (context) => pageFontResponse(context.req.path) ?? context.notFound());
 
   app.get("/api/dashboard", async (context) => {
     try {

@@ -34,7 +34,7 @@ import type { Member, Room } from "../core/types.js";
 import { RoomNotFoundError, type RoomStore, StoreLockTimeoutError } from "../store/store.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { JOIN_HTML, JOIN_SCRIPT, JOIN_STYLES } from "../web/join-page.js";
-import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES } from "../web/page.js";
+import { PAGE_HTML, PAGE_SCRIPT, PAGE_SECURITY_HEADERS, PAGE_STYLES, pageFontResponse } from "../web/page.js";
 import { buildWebDashboard } from "../web/payload.js";
 import { type Logger, silentLogger } from "./logger.js";
 import { RateLimiter, type RateLimitRule } from "./rate-limit.js";
@@ -307,6 +307,7 @@ export function createApp({
   app.get("/app.js", (context) =>
     withPageHeaders(context.body(PAGE_SCRIPT, 200, { "Content-Type": "text/javascript; charset=utf-8" }))
   );
+  app.get("/fonts/:file", (context) => pageFontResponse(context.req.path) ?? context.notFound());
 
   app.post("/v1/rooms/:roomId/activity", async (context) => {
     const { room: authenticatedRoom, member, token } = await authenticate(context);
