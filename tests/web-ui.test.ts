@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Activity, RoomView } from "../src/core/types.js";
-import { PAGE_SCRIPT } from "../src/web/page.js";
+import { PAGE_FONTS } from "../src/web/fonts.js";
+import { PAGE_SCRIPT, PAGE_STYLES } from "../src/web/page.js";
 import { buildWebDashboard, type WebDashboard } from "../src/web/payload.js";
 import { createUiApp } from "../src/web/server.js";
 
@@ -376,6 +377,21 @@ describe("createUiApp", () => {
       expect(response.headers.get("content-security-policy"), path).toContain("script-src 'self'");
       expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
     }
+  });
+
+  it("should serve the page's own fonts and their license, since the page may load fonts from nowhere else", async () => {
+    const page = await app.request("http://127.0.0.1:4747/");
+    expect(page.headers.get("content-security-policy")).toContain("font-src 'self'");
+    for (const font of Object.keys(PAGE_FONTS)) {
+      const response = await app.request(`http://127.0.0.1:4747${font}`);
+      expect(response.status, font).toBe(200);
+      expect(response.headers.get("content-type"), font).toBe("font/woff2");
+      expect(response.headers.get("cache-control"), font).toContain("max-age");
+      expect(PAGE_STYLES, font).toContain(`url("${font}")`);
+    }
+    const license = await app.request("http://127.0.0.1:4747/fonts/LICENSE.txt");
+    expect(await license.text()).toContain("SIL Open Font License");
+    expect((await app.request("http://127.0.0.1:4747/fonts/missing.woff2")).status).toBe(404);
   });
 
   it("should explain in plain words when the room cannot be read", async () => {
