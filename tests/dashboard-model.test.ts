@@ -252,7 +252,7 @@ describe("buildDashboard", () => {
     expect(dashboard.totals.activeAgents).toBe(0);
   });
 
-  it("should keep heartbeats out of what a session is doing and out of recent activity", () => {
+  it("should keep heartbeats out of what a session is doing", () => {
     const dashboard = buildDashboard(
       room([
         entry({ kind: "note", source: "agent", agent: "claude-code", text: "Renaming User", createdAt: minutesAgo(3) }),
@@ -262,7 +262,6 @@ describe("buildDashboard", () => {
       NOW
     );
     expect(flattenSessions(dashboard)[0]?.doing).toBe("Renaming User");
-    expect(dashboard.recent.map((recent) => recent.entry.kind)).toEqual(["note"]);
   });
 
   it("should attribute edited files to the agent that edited them", () => {
@@ -343,23 +342,46 @@ describe("buildDashboard", () => {
     expect(labels).toEqual({ "app-auth-1287d7": "app-auth", "web-aaaaaa": "web-aaaaaa", "web-bbbbbb": "web-bbbbbb" });
   });
 
-  it("should show one line for the same message repeated by the same session", () => {
-    const dashboard = buildDashboard(
+  it("should keep a session's plan while its files are in progress, and drop it once they are done", () => {
+    const working = buildDashboard(
       room([
-        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(30) }),
-        entry({ kind: "note", text: "Renaming User", createdAt: minutesAgo(20) }),
-        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(10) }),
-        entry({ text: "Changing 3 files on main.", createdAt: minutesAgo(5) }),
-        entry({ member: "bob", session: "api-cccccc", text: "Changing 3 files on main.", createdAt: minutesAgo(1) }),
+        entry({ kind: "note", source: "agent", text: "Moving auth to sessions", createdAt: minutesAgo(5) }),
+        entry({ files: ["src/auth.ts"], text: "Changing 1 file on main.", createdAt: minutesAgo(1) }),
       ]),
       "alice",
       NOW
     );
-    expect(dashboard.recent.map(({ entry: recent, count }) => [recent.member, recent.kind, count])).toEqual([
-      ["bob", "wip", 1],
-      ["alice", "wip", 2],
-      ["alice", "note", 1],
-      ["alice", "wip", 1],
+    expect(flattenSessions(working)[0]?.plan).toBe("Moving auth to sessions");
+
+    const done = buildDashboard(
+      room([
+        entry({ kind: "note", source: "agent", text: "Moving auth to sessions", createdAt: minutesAgo(5) }),
+        entry({ files: [], text: "No pending changes.", createdAt: minutesAgo(1) }),
+      ]),
+      "alice",
+      NOW
+    );
+    expect(flattenSessions(done)[0]?.plan).toBeUndefined();
+  });
+
+  it("should tell files shared by the same sessions as one overlap, the viewer's first", () => {
+    const dashboard = buildDashboard(
+      room([
+        entry({ member: "alice", session: "web-aaaaaa", files: ["src/User.ts", "src/routes.ts", "src/Shell.tsx"] }),
+        entry({ member: "bob", session: "api-bbbbbb", files: ["src/User.ts", "src/routes.ts"] }),
+        entry({ member: "carol", session: "ui-cccccc", files: ["src/Shell.tsx", "src/Button.tsx"] }),
+        entry({ member: "bob", session: "ui-dddddd", files: ["src/Button.tsx"] }),
+      ]),
+      "carol",
+      NOW
+    );
+    expect(dashboard.overlaps.map((group) => [group.sessions, group.files])).toEqual([
+      [["carol/ui-cccccc", "alice/web-aaaaaa"], ["src/Shell.tsx"]],
+      [["carol/ui-cccccc", "bob/ui-dddddd"], ["src/Button.tsx"]],
+      [
+        ["alice/web-aaaaaa", "bob/api-bbbbbb"],
+        ["src/routes.ts", "src/User.ts"],
+      ],
     ]);
   });
 });

@@ -8,7 +8,6 @@ const MINUTE_MS = 60_000;
 export const ACTIVE_WINDOW_MS = 15 * MINUTE_MS;
 /** Sessions silent for longer than this are left off the dashboard. */
 export const VISIBLE_WINDOW_MS = 72 * 60 * MINUTE_MS;
-export const RECENT_ACTIVITY_SHOWN = 6;
 
 export type SessionState = "active" | "idle";
 
@@ -43,6 +42,8 @@ export interface SessionSummary {
   files: string[];
   /** What the session last said or did, in one line. */
   doing: string;
+  /** The session's latest shared plan, while it has changes in progress. */
+  plan?: string;
   /** The activity entry `doing` comes from. */
   doingId: string;
   lastSeen: string;
@@ -63,6 +64,15 @@ export interface HotFile {
   members: string[];
 }
 
+/** Files that the same set of sessions are all changing: one overlap to talk about. */
+export interface OverlapGroup {
+  /** Stable id built from the session keys. */
+  key: string;
+  /** Session keys involved, the viewer's first, then the most recently active. */
+  sessions: string[];
+  files: string[];
+}
+
 /** One line of recent activity, standing for `count` identical entries in a row. */
 export interface RecentEntry {
   entry: Activity;
@@ -81,7 +91,8 @@ export interface Dashboard {
     activeAgentsByLabel: Record<string, number>;
   };
   hotFiles: HotFile[];
-  recent: RecentEntry[];
+  /** Overlaps involving the viewer first, then the ones touching the most files. */
+  overlaps: OverlapGroup[];
 }
 
 export function sessionKey(member: string, session: string | undefined): string {
@@ -118,6 +129,7 @@ export function buildDashboard(
     const latestSaid = ordered.filter((entry) => entry.kind === "note" || entry.kind === "edit").at(-1);
     const latestWork = ordered.filter((entry) => entry.kind !== "presence").at(-1) ?? latest;
     const describing = latestSaid && latestSaid.createdAt >= snapshotAt ? latestSaid : latestWork;
+    const latestPlan = ordered.filter((entry) => entry.kind === "note").at(-1);
 
     const agentLastSeen = new Map<string, number>();
     for (const entry of ordered) {
@@ -131,6 +143,9 @@ export function buildDashboard(
 
     const edits = latestEditPerFile(ordered);
     const editedSinceSnapshot = edits.filter((edit) => edit.at >= snapshotAt).map((edit) => edit.file);
+    const files = [...new Set([...(latestSnapshot?.files ?? []).map(normalizePath), ...editedSinceSnapshot])].filter(
+      (file) => !isIgnored(file)
+    );
 
     sessions.push({
       key,
@@ -143,10 +158,10 @@ export function buildDashboard(
       activeAgents: runningAgents(ordered, nowMs),
       edits,
       branch: latest.branch ?? latestSnapshot?.branch,
-      files: [...new Set([...(latestSnapshot?.files ?? []).map(normalizePath), ...editedSinceSnapshot])].filter(
-        (file) => !isIgnored(file)
-      ),
+      files,
       doing: describing.text,
+      // Once the work is done and its files are gone, the plan is history.
+      plan: files.length > 0 ? latestPlan?.text : undefined,
       doingId: describing.id,
       lastSeen: workedAt,
     });
@@ -185,6 +200,7 @@ export function buildDashboard(
     activeAgentsByLabel[label] = (activeAgentsByLabel[label] ?? 0) + 1;
   }
 
+  const hotFiles = findHotFiles(sessions);
   return {
     roomName: room.name,
     me,
@@ -195,12 +211,8 @@ export function buildDashboard(
       activeAgents: sessions.reduce((count, session) => count + session.activeAgents.length, 0),
       activeAgentsByLabel,
     },
-    hotFiles: findHotFiles(sessions),
-    recent: collapseRepeats(
-      room.activity
-        .filter((entry) => entry.kind !== "presence")
-        .sort((first, second) => second.createdAt.localeCompare(first.createdAt))
-    ).slice(0, RECENT_ACTIVITY_SHOWN),
+    hotFiles,
+    overlaps: groupOverlaps(hotFiles, sessions, me),
   };
 }
 
@@ -312,6 +324,34 @@ function findHotFiles(sessions: SessionSummary[]): HotFile[] {
       members: [...new Set(touching.map((session) => session.member))],
     }))
     .sort((first, second) => second.sessions.length - first.sessions.length || first.file.localeCompare(second.file));
+}
+
+/**
+ * An overlap is between sessions, not about one file, so files shared by the
+ * same sessions are told as one story: who, which files, and each side's plan.
+ */
+function groupOverlaps(hotFiles: HotFile[], sessions: SessionSummary[], me: string): OverlapGroup[] {
+  const byKey = new Map(sessions.map((session) => [session.key, session]));
+  const viewerFirst = (first: string, second: string): number => {
+    const firstIsMe = byKey.get(first)?.member === me;
+    const secondIsMe = byKey.get(second)?.member === me;
+    if (firstIsMe !== secondIsMe) return firstIsMe ? -1 : 1;
+    return (byKey.get(second)?.lastSeen ?? "").localeCompare(byKey.get(first)?.lastSeen ?? "");
+  };
+  const groups = new Map<string, OverlapGroup>();
+  for (const hotFile of hotFiles) {
+    const key = [...hotFile.sessions].sort().join("\n");
+    const group = groups.get(key) ?? { key, sessions: [...hotFile.sessions].sort(viewerFirst), files: [] };
+    group.files.push(hotFile.file);
+    groups.set(key, group);
+  }
+  const involvesMe = (group: OverlapGroup): boolean => group.sessions.some((key) => byKey.get(key)?.member === me);
+  return [...groups.values()].sort(
+    (first, second) =>
+      Number(involvesMe(second)) - Number(involvesMe(first)) ||
+      second.files.length - first.files.length ||
+      first.key.localeCompare(second.key)
+  );
 }
 
 /** Every session in display order, which is also the order arrow keys move through. */

@@ -11,7 +11,7 @@ interface StatusBarProps {
 export function StatusBar({ lastUpdated, error, now }: StatusBarProps): React.JSX.Element {
   return (
     <Box justifyContent="space-between" paddingX={1} marginTop={1}>
-      <Text dimColor>{"↑↓ select   r refresh   q quit"}</Text>
+      <Text dimColor>{"↑↓ move between overlaps and sessions   r refresh   q quit"}</Text>
       {error ? (
         <Text color={COLORS.error} wrap="truncate-end">
           Can't reach the room: {error} Showing the last update
