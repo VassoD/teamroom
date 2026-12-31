@@ -76,3 +76,23 @@ Plan, log template and results: [dogfooding.md](dogfooding.md).
 
 - [x] Quote other sessions' notes, branch and member names before agents read them, so a note cannot pose as instructions
 - [x] Detect `core.hooksPath` (husky and similar) in `teamroom doctor`: git hooks land in files husky regenerates
+
+## 8. Breakage across files (ideas, 2026-12-31)
+
+Today `findOverlaps` compares paths only. If one session renames `getUser()` in `user.ts` while another adds a call to it in `billing.ts`, nobody is warned, unless a plan happens to name both files.
+
+Do section 6 first. Build these only if the log shows `missed` lines caused by a different file. Cheapest first:
+
+- [ ] Linked files in config: let a repo declare files that belong together (a database schema and its generated types, an API route and its client), and treat a change to one as a touch on the other. Works in any language, no parser
+- [ ] Files that usually change together: read git history for pairs that are often in the same commit, and mention them as a hint in `teamroom check`. Never pause an edit for this
+- [ ] Wider plans: when a note names a file, suggest the files that import it, so the agent can add them to the plan
+- [ ] Changed exports, TypeScript first: warn a session when a name it imports is renamed, removed or gets a new signature in another session. Stay silent when only the function body changes, or this becomes the noisiest warning
+- [ ] Decide the privacy rule before changed exports reach team mode: the server only receives paths, branches, commit ids, names and notes today, and symbol names would be new. Start local only
+
+## 9. Proof that warnings help (ideas, 2026-12-31)
+
+- [ ] Record each warning locally when it is shown, so the dogfooding log does not depend on memory
+- [ ] Add a quick verdict from the shell (for example `teamroom verdict useful` or `teamroom verdict noise`) and a summary that fills the results table in [dogfooding.md](dogfooding.md)
+- [ ] Replay past merge conflicts from a real repo's git history and count how many teamroom would have flagged, and how many false alarms it would have raised
+- [ ] Get five developers who already run parallel agents to use it for a week, and ask which warning changed what they did
+- [ ] Put one real clash teamroom caught in the README, with what would have happened without it
